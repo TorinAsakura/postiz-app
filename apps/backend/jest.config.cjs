@@ -4,6 +4,7 @@ const { compilerOptions } = require('../../tsconfig.base.json');
 module.exports = {
   rootDir: '../..',
   testEnvironment: 'node',
+  setupFiles: ['<rootDir>/apps/backend/jest.setup.cjs'],
   testMatch: [
     '<rootDir>/apps/backend/src/**/*.test.ts',
     '<rootDir>/libraries/nestjs-libraries/src/**/*.test.ts',

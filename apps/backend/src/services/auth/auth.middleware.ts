@@ -6,6 +6,8 @@ import { OrganizationService } from '@gitroom/nestjs-libraries/database/prisma/o
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
+import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
+import { setSentryUserContext } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
 
 export const removeAuth = (res: Response) => {
   res.cookie('auth', '', {
@@ -20,8 +22,26 @@ export const removeAuth = (res: Response) => {
     expires: new Date(0),
     maxAge: -1,
   });
-
   res.header('logout', 'true');
+};
+
+// the selected org or impersonated user is gone: refuse the request instead
+// of running it elsewhere, and let the app reload without the stale cookie
+const refuseStaleSelection = (res: Response, cookie: string) => {
+  res.cookie(cookie, '', {
+    domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+    ...(!process.env.NOT_SECURED
+      ? {
+          secure: true,
+          httpOnly: true,
+          sameSite: 'none',
+        }
+      : {}),
+    expires: new Date(0),
+    maxAge: -1,
+  });
+  res.header('reload', 'true');
+  res.status(403).send();
 };
 
 @Injectable()
@@ -36,8 +56,17 @@ export class AuthMiddleware implements NestMiddleware {
       throw new HttpForbiddenException();
     }
     try {
-      let user = AuthService.verifyJWT(auth) as User | null;
+      // Verify the JWT signature only. Never trust authorization-relevant
+      // claims (id, isSuperAdmin, activated) from the token body — always
+      // re-resolve the user from the database using the id.
+      const payload = AuthService.verifyJWT(auth) as User | null;
       const orgHeader = req.cookies.showorg || req.headers.showorg;
+
+      if (!payload?.id || typeof payload.id !== 'string') {
+        throw new HttpForbiddenException();
+      }
+
+      let user = (await this._userService.getUserById(payload.id)) as User | null;
 
       if (!user) {
         throw new HttpForbiddenException();
@@ -70,19 +99,40 @@ export class AuthMiddleware implements NestMiddleware {
           // eslint-disable-next-line @typescript-eslint/ban-ts-comment
           // @ts-expect-error
           req.org = loadImpersonate.organization;
+
+          setSentryUserContext({
+            userId: user.id,
+            email: user.email,
+            orgId: loadImpersonate.organization.id,
+            paymentId: loadImpersonate.organization.paymentId,
+          });
           next();
           return;
         }
+
+        refuseStaleSelection(res, 'impersonate');
+        return;
       }
 
       delete user.password;
       const organization = (
         await this._organizationService.getOrgsByUserId(user.id)
       ).filter((f) => !f.users[0].disabled);
-      const setOrg =
-        organization.find((org) => org.id === orgHeader) || organization[0];
+      const selectedOrg = orgHeader
+        ? organization.find((org) => org.id === orgHeader)
+        : undefined;
 
-      if (!organization) {
+      if (orgHeader && !selectedOrg) {
+        refuseStaleSelection(res, 'showorg');
+        return;
+      }
+
+      const setOrg =
+        selectedOrg ||
+        organization.find((org) => org.subscription) ||
+        organization[0];
+
+      if (!setOrg) {
         throw new HttpForbiddenException();
       }
 
@@ -97,6 +147,13 @@ export class AuthMiddleware implements NestMiddleware {
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
       // @ts-expect-error
       req.org = setOrg;
+
+      setSentryUserContext({
+        userId: user.id,
+        email: user.email,
+        orgId: setOrg.id,
+        paymentId: setOrg.paymentId,
+      });
     } catch (err) {
       throw new HttpForbiddenException();
     }

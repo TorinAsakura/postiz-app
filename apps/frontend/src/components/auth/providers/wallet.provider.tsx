@@ -166,7 +166,9 @@ const InnerWallet = () => {
         })
         .catch(() => {
           wallet.select(null);
-          wallet.disconnect();
+          wallet.disconnect().catch(() => {
+            /** empty */
+          });
         });
     }
     if (buttonState === 'connected') {
@@ -174,7 +176,7 @@ const InnerWallet = () => {
     }
   }, [buttonState]);
   return (
-    <div onClick={() => walletModal.setVisible(true)}>
+    <div onClick={() => walletModal.setVisible(true)} className="flex-1">
       <WalletUiProvider />
     </div>
   );

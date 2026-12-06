@@ -1,8 +1,8 @@
-import { TopTitle } from '@gitroom/frontend/components/launches/helpers/top.title.component';
+'use client';
+
 import React, { FC, useCallback, useEffect, useState } from 'react';
-import { useModals } from '@mantine/modals';
+import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { Integration } from '@prisma/client';
-import { Autocomplete } from '@mantine/core';
 import useSWR from 'swr';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { Button } from '@gitroom/react/form/button';
@@ -48,40 +48,25 @@ export const CustomerModal: FC<{
   );
   const { data } = useSWR('/customers', loadCustomers);
   return (
-    <div className="rounded-[4px] border border-customColor6 bg-sixth px-[16px] pb-[16px] relative w-full">
-      <TopTitle title={`Move / Add to customer`} />
-      <button
-        className="outline-none absolute end-[20px] top-[20px] mantine-UnstyledButton-root mantine-ActionIcon-root hover:bg-tableBorder cursor-pointer mantine-Modal-close mantine-1dcetaa"
-        type="button"
-        onClick={() => modal.closeAll()}
-      >
-        <svg
-          viewBox="0 0 15 15"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          width="16"
-          height="16"
-        >
-          <path
-            d="M11.7816 4.03157C12.0062 3.80702 12.0062 3.44295 11.7816 3.2184C11.5571 2.99385 11.193 2.99385 10.9685 3.2184L7.50005 6.68682L4.03164 3.2184C3.80708 2.99385 3.44301 2.99385 3.21846 3.2184C2.99391 3.44295 2.99391 3.80702 3.21846 4.03157L6.68688 7.49999L3.21846 10.9684C2.99391 11.193 2.99391 11.557 3.21846 11.7816C3.44301 12.0061 3.80708 12.0061 4.03164 11.7816L7.50005 8.31316L10.9685 11.7816C11.193 12.0061 11.5571 12.0061 11.7816 11.7816C12.0062 11.557 12.0062 11.193 11.7816 10.9684L8.31322 7.49999L11.7816 4.03157Z"
-            fill="currentColor"
-            fillRule="evenodd"
-            clipRule="evenodd"
-          ></path>
-        </svg>
-      </button>
-
-      <div className="mt-[16px]">
-        <Autocomplete
-          value={customer}
-          onChange={setCustomer}
-          classNames={{
-            label: 'text-white',
-          }}
-          label="Select Customer"
-          placeholder="Start typing..."
-          data={data?.map((p: any) => p.name) || []}
+    <div className="relative w-full">
+      <div className="mb-[80px] flex flex-col gap-[6px]">
+        <label htmlFor="customer-name" className="text-[14px] text-white">
+          {t('select_customer_label', 'Select Customer')}
+        </label>
+        <input
+          id="customer-name"
+          list="customer-name-options"
+          value={customer ?? ''}
+          onChange={(e) => setCustomer(e.target.value)}
+          placeholder={t('start_typing', 'Start typing...')}
+          autoComplete="off"
+          className="bg-newBgColorInner h-[42px] border-newTableBorder border rounded-[8px] text-textColor placeholder-textColor px-[16px] text-[14px] outline-none"
         />
+        <datalist id="customer-name-options">
+          {(data?.map((p: any) => p.name) || []).map((name: string) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
       </div>
 
       <div className="my-[16px] flex gap-[10px]">

@@ -1,13 +1,25 @@
+@use './colors.scss';
+@use './polonto.css';
+@use '@uppy/core/dist/style.css' as uppyCore;
+@use '@uppy/dashboard/dist/style.css' as uppyDashboard;
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-@import './colors.scss';
-@import './polonto.css';
 
-body,
-html {
-  @apply bg-primary;
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
+
+body {
+  background: var(--new-bgColor) !important;
+  color: var(--new-btn-text);
+}
+
+body * {
+  outline: none !important;
+}
+
 .box {
   position: relative;
 }
@@ -87,18 +99,25 @@ html {
 }
 
 .react-tags {
-  @apply border border-fifth bg-input;
+  @apply border border-newTableBorder placeholder-textColor;
   position: relative;
   padding-left: 16px;
-  height: 44px;
-  border-radius: 4px;
-  /* shared font styles */
   font-size: 14px;
+  background-color: var(--new-bgColorInner);
+  height: 42px;
+  border-radius: 8px;
+  /* shared font styles */
   line-height: 1.2;
   /* clicking anywhere will focus the input */
   cursor: text;
   display: flex;
   align-items: center;
+  margin-right: 0 !important;
+}
+
+.react-tags input {
+  @apply placeholder-textColor;
+  font-size: 14px;
 }
 
 .react-tags.is-active {
@@ -191,6 +210,7 @@ html {
 .react-tags__combobox-input {
   /* prevent autoresize overflowing the container */
   max-width: 100%;
+  width: 100% !important;
   /* remove styles and layout from this element */
   margin: 0;
   padding: 0;
@@ -198,7 +218,7 @@ html {
   outline: none;
   background: none;
   /* match the font styles */
-  font-size: inherit;
+  font-size: 16px;
   line-height: inherit;
 }
 
@@ -342,6 +362,10 @@ html {
 //  /*right: -5rem !important;*/
 //}
 
+.trz {
+  transform: translateZ(0);
+}
+
 .uppy-FileInput-container {
   @apply cursor-pointer font-[500] flex justify-center items-center gap-[4px] text-[12px] rounded-[4px] w-[107px] h-[25px] text-textColor border-[2px];
   @apply bg-customColor3 border-customColor21;
@@ -387,13 +411,14 @@ div div .set-font-family {
 
 .col-calendar:hover:before {
   content: 'Date passed';
-  color: white;
+  color: var(--color-text);
   position: absolute;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
   white-space: nowrap;
   opacity: 30%;
+  font-size: 14px;
 }
 
 .loading-shimmer {
@@ -430,20 +455,29 @@ div div .set-font-family {
 }
 
 .tags-top .react-tags__combobox {
-  margin-left: 5px;
+  margin-left: 0;
 }
 
 .tags-top .react-tags__combobox {
-  height: 35px;
+  height: 42px;
   display: flex;
-  background-color: #141c2c;
+  background-color: var(--new-bgColorInner);
   padding-left: 10px;
   padding-right: 10px;
   min-width: 150px;
   text-align: left;
   border-width: 1px;
-  border-radius: 4px;
-  border-color: var(--color-fifth);
+  border-radius: 8px;
+  border-color: var(--new-table-border);
+  font-size: 14px;
+}
+
+.tags-top input {
+  font-size: 14px;
+}
+
+.tags-top input::placeholder {
+  color: var(--new-textColor);
 }
 
 .tags-top .react-tags__list,
@@ -463,7 +497,39 @@ div div .set-font-family {
   padding-right: 5px;
 }
 
+/* MediumTags (YouTube / Medium providers) — let the field grow and wrap
+   instead of overflowing the fixed-height row once there are many tags. */
+.medium-tags .react-tags {
+  height: auto;
+  min-height: 42px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-right: 16px;
+}
+
+.medium-tags .react-tags__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.medium-tags .react-tags__tag {
+  margin: 0;
+}
+
 .hideCopilot .copilotKitPopup {
+  display: none !important;
+}
+
+.hideChatbase #chatbase-bubble-button,
+.hideChatbase #chatbase-bubble-window,
+.hideChatbase #chatbase-message-bubbles,
+.bottomSheetOpen #chatbase-bubble-button,
+.bottomSheetOpen #chatbase-bubble-window,
+.bottomSheetOpen #chatbase-message-bubbles {
   display: none !important;
 }
 
@@ -477,4 +543,330 @@ html[dir='rtl'] .lbox {
 
 html[dir='rtl'] [dir='ltr'] {
   direction: rtl !important;
+}
+//
+.uppy-Dashboard-AddFiles {
+  display: none !important;
+}
+
+.uppy-Dashboard-inner * {
+  @apply text-textColor;
+}
+
+.uppy-Dashboard-inner,
+.uppy-StatusBar {
+  background: transparent;
+  border-radius: 0 !important;
+  border: 0 !important;
+}
+
+.bigWrap .uppy-StatusBar-statusSecondary {
+  display: none !important;
+  opacity: 0 !important;
+}
+.bigWrap .uppy-StatusBar {
+  height: 32px !important;
+}
+.uppy-StatusBar {
+  //@apply bg-customColor55;
+}
+//
+//.uppy-Dashboard-inner {
+//  height: 70px !important;
+//}
+.uppy-Dashboard-files {
+  display: none;
+}
+//
+.uppy-DashboardContent-bar {
+  display: none !important;
+}
+
+.uppy-StatusBar-progress {
+  display: block;
+}
+
+.uppy-StatusBar-content {
+}
+//
+//.uppy-StatusBar-content {
+//  padding: 0 !important;
+//}
+//
+
+.ProseMirror {
+  font-family: Arial;
+}
+
+.ProseMirror:focus {
+  outline: none;
+}
+
+// the composer on phones follows the app typography
+@media (max-width: 1025px) {
+  .flat-editor .ProseMirror {
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .flat-editor .tiptap p.is-editor-empty:first-child::before {
+    color: #656464;
+  }
+}
+
+.ProseMirror .mention {
+  font-weight: bold;
+  color: #ae8afc;
+}
+
+.ProseMirror img:not(.ProseMirror-separator) {
+  max-height: 300px;
+  margin: 16px 0;
+  border-radius: 6px;
+  cursor: grab;
+}
+
+.ProseMirror img.ProseMirror-selectednode {
+  outline: 2px solid var(--new-btn-primary);
+}
+
+.ProseMirror ul,
+.preview ul {
+  list-style: disc;
+  padding-left: 20px;
+}
+
+.preview ul,
+.preview li {
+  white-space: nowrap;
+}
+
+.ProseMirror h1,
+.preview h1 {
+  font-size: 24px;
+  font-weight: bold;
+}
+
+.ProseMirror * {
+  white-space: break-spaces;
+}
+
+.ProseMirror h2,
+.preview h2 {
+  font-size: 20px;
+  font-weight: bold;
+}
+
+.ProseMirror h3,
+.preview h3 {
+  font-size: 18px;
+  font-weight: bold;
+}
+
+// paragraphs stay tight, in most channels every line is a paragraph
+.ProseMirror h1,
+.ProseMirror h2,
+.ProseMirror h3 {
+  margin: 16px 0 8px;
+  line-height: 1.3;
+}
+
+.ProseMirror ul {
+  margin: 8px 0;
+}
+
+.ProseMirror li + li {
+  margin-top: 4px;
+}
+
+.preview p {
+  min-height: 24px;
+}
+
+.repeated-strip {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--new-bgColorInner),
+    var(--new-bgColorInner) 4px,
+    var(--new-big-strips) 4px,
+    var(--new-big-strips) 8px
+  );
+}
+
+.mantine-Modal-inner {
+  backdrop-filter: blur(10px);
+}
+
+.mantine-Modal-modal {
+  padding: 0;
+  @apply bg-newBgColorInner;
+  border-radius: 24px;
+}
+
+.mantine-Overlay-root {
+  background: rgba(65, 64, 66, 0.3) !important;
+}
+
+.dropdown-menu {
+  @apply shadow-menu;
+  background: var(--new-bgColorInner);
+  border: 1px solid var(--new-bgLineColor);
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  position: relative;
+
+  button {
+    align-items: center;
+    background-color: transparent;
+    display: flex;
+    text-align: left;
+    width: 100%;
+    padding: 10px;
+
+    &:hover,
+    &:hover.is-selected {
+      background-color: var(--new-bgLineColor);
+    }
+  }
+}
+
+.tiptap {
+  a {
+    @apply underline;
+  }
+}
+.tiptap {
+  :first-child {
+    margin-top: 0;
+  }
+
+  .mention {
+    background-color: var(--purple-light);
+    border-radius: 0.4rem;
+    box-decoration-break: clone;
+    color: #ae8afc;
+    &::after {
+      content: '\200B';
+    }
+  }
+}
+.blur-xs {
+  filter: blur(4px);
+}
+.blur-s {
+  filter: blur(5px);
+}
+
+.agent {
+  .copilotKitInputContainer {
+    padding: 0 24px !important;
+  }
+
+  .copilotKitInput {
+    width: 100% !important;
+  }
+}
+.rm-bg .b2 {
+  padding-top: 0 !important;
+}
+.rm-bg .b1 {
+  background: transparent !important;
+  gap: 0 !important;
+}
+
+.copilotKitMessage img {
+  width: 200px;
+}
+
+.copilotKitMessage a {
+  color: var(--new-btn-text) !important;
+}
+
+@keyframes marquee-up {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-50%);
+  }
+}
+
+@keyframes marquee-down {
+  0% {
+    transform: translateY(-50%);
+  }
+  100% {
+    transform: translateY(0%);
+  }
+}
+
+.blackGradBottomBg {
+  background: linear-gradient(180deg, #0e0e0e 0%, rgba(14, 14, 14, 0) 100%);
+  rotate: 180deg;
+}
+
+.blackGradTopBg {
+  background: linear-gradient(180deg, #0e0e0e 0%, rgba(14, 14, 14, 0) 100%);
+}
+
+.billing-form input {
+  background: transparent !important;
+}
+
+.menu-shadow {
+  border-radius: 12px;
+  box-shadow: 0 8px 30px 0 rgba(0, 0, 0, 0.5);
+}
+
+.post-now {
+  box-shadow: -33px 57px 18px 0 rgba(0, 0, 0, 0.01),
+    -21px 36px 17px 0 rgba(0, 0, 0, 0.06), -12px 20px 14px 0 rgba(0, 0, 0, 0.2),
+    -5px 9px 11px 0 rgba(0, 0, 0, 0.34), -1px 2px 6px 0 rgba(0, 0, 0, 0.39);
+}
+
+.uppyChange .uppy-Dashboard-inner {
+  width: 100% !important;
+}
+
+.btnSub:disabled .arrow-change {
+  display: none !important;
+}
+.btnSub:disabled + button {
+  display: none !important;
+}
+
+.tiptap p.is-editor-empty:first-child::before {
+  color: #adb5bd;
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.w8-max {
+  width: calc(100% / 6);
+  max-width: calc(100% / 6);
+}
+
+.withp3 {
+  width: calc(100% + 9px);
+  height: calc(100% + 6px);
+}
+
+.forceChange .changeColor {
+  background: var(--new-btn-primary) !important;
+  color: #fff !important;
+}
+
+.text-shadow-tags {
+  text-shadow: -1px -1px 0 black, 1px -1px 0 black, -1px 1px 0 black,
+    1px 1px 0 black;
+}
+
+/* Preview page: text that can be selected to leave an inline comment */
+.preview-comment-cursor {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22 width%3D%2228%22 height%3D%2228%22 viewBox%3D%220 0 28 28%22%3E%3Cg fill%3D%22none%22 stroke-linecap%3D%22round%22 stroke-linejoin%3D%22round%22%3E%3Cpath d%3D%22M3 4h6M3 24h6M6 4v20%22 stroke%3D%22%23fff%22 stroke-width%3D%224%22%2F%3E%3Cpath d%3D%22M3 4h6M3 24h6M6 4v20%22 stroke%3D%22%23000%22 stroke-width%3D%221.6%22%2F%3E%3Cpath d%3D%22M14 4h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-6l-4 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z%22 fill%3D%22%23612bd3%22 stroke%3D%22%23fff%22 stroke-width%3D%221.5%22%2F%3E%3Cpath d%3D%22M17 8h6M17 11h4%22 stroke%3D%22%23fff%22 stroke-width%3D%221.5%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") 6 14, text;
 }

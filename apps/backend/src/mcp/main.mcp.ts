@@ -5,6 +5,7 @@ import { string, array, enum as eenum, object, boolean, number } from 'zod';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
 import dayjs from 'dayjs';
+import isoWeek from 'dayjs/plugin/isoWeek';
 import {
   SocialCommentsService,
   conversationRequest,
@@ -15,10 +16,10 @@ import type {
   ReplyRequest,
 } from '@gitroom/nestjs-libraries/integrations/social/conversation';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
-import {
-  EmptySettings,
-  Post,
-} from '@gitroom/nestjs-libraries/dtos/posts/create.post.dto';
+import type { Post } from '@gitroom/nestjs-libraries/dtos/posts/create.post.dto';
+import { EmptySettings } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/all.providers.settings';
+
+dayjs.extend(isoWeek);
 
 @Injectable()
 export class MainMcp {
@@ -173,6 +174,7 @@ export class MainMcp {
             value: group.posts.map((post, index) => ({
               id: post.id,
               content: obj.posts[index].text,
+              delay: post.delay,
               image:
                 obj.posts[index].images === undefined
                   ? post.image
@@ -183,7 +185,7 @@ export class MainMcp {
             })),
           },
         ],
-      });
+      }, 'MCP');
       return [
         {
           type: 'text',
@@ -247,11 +249,11 @@ export class MainMcp {
       order: undefined,
       posts: providers.map((providerId) => ({
         group: makeId(10),
-        value: values.map((value) => ({ ...value, id: makeId(10) })),
+        value: values.map((value) => ({ ...value, id: makeId(10), delay: 0 })),
         settings: new EmptySettings() as Post['settings'],
         integration: { id: providerId },
       })),
-    });
+    }, 'MCP');
     return [
       {
         type: 'text',
@@ -331,8 +333,17 @@ export class MainMcp {
       display: 'day' | 'week' | 'month';
     }
   ) {
+    const year = dayjs().year(obj.year);
+    const date =
+      obj.display === 'day'
+        ? year.isoWeek(obj.week).day(obj.day)
+        : obj.display === 'week'
+        ? year.isoWeek(obj.week)
+        : year.month(obj.month - 1);
+    const unit = obj.display === 'week' ? 'isoWeek' : obj.display;
     const posts = await this._postsService.getPosts(organization, {
-      ...obj,
+      startDate: date.startOf(unit).subtract(2, 'hours').toISOString(),
+      endDate: date.endOf(unit).add(2, 'hours').toISOString(),
       customer: undefined,
     });
     return [{ type: 'text', text: JSON.stringify(posts) }];

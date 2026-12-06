@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaRepository } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+import {
+  PrismaRepository,
+  PrismaTransaction,
+} from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import dayjs from 'dayjs';
-import { Organization } from '@prisma/client';
 
 @Injectable()
 export class SubscriptionRepository {
@@ -10,7 +12,8 @@ export class SubscriptionRepository {
     private readonly _organization: PrismaRepository<'organization'>,
     private readonly _user: PrismaRepository<'user'>,
     private readonly _credits: PrismaRepository<'credits'>,
-    private _usedCodes: PrismaRepository<'usedCodes'>
+    private _usedCodes: PrismaRepository<'usedCodes'>,
+    private _transaction: PrismaTransaction
   ) {}
 
   getUserAccount(userId: string) {
@@ -85,12 +88,22 @@ export class SubscriptionRepository {
     });
   }
 
-  deleteSubscriptionByCustomerId(customerId: string) {
+  deleteSubscriptionByCustomerId(customerId: string, provider: string) {
     return this._subscription.model.subscription.deleteMany({
       where: {
+        provider,
         organization: {
           paymentId: customerId,
         },
+      },
+    });
+  }
+
+  deleteSubscriptionByOrgId(organizationId: string, provider: string) {
+    return this._subscription.model.subscription.deleteMany({
+      where: {
+        organizationId,
+        provider,
       },
     });
   }
@@ -102,6 +115,26 @@ export class SubscriptionRepository {
       },
       data: {
         paymentId: customerId,
+      },
+    });
+  }
+
+  updateCancelAt(organizationId: string, cancelAt: number | null) {
+    return this._subscription.model.subscription.updateMany({
+      where: {
+        organizationId,
+        deletedAt: null,
+      },
+      data: {
+        cancelAt: cancelAt ? new Date(cancelAt * 1000) : null,
+      },
+    });
+  }
+
+  async getSubscriptionByOrgId(orgId: string) {
+    return this._subscription.model.subscription.findFirst({
+      where: {
+        organizationId: orgId,
       },
     });
   }
@@ -125,10 +158,12 @@ export class SubscriptionRepository {
   }
 
   async createOrUpdateSubscription(
+    provider: string,
+    isTrailing: boolean,
     identifier: string,
     customerId: string,
     totalChannels: number,
-    billing: 'STANDARD' | 'PRO',
+    billing: 'STANDARD' | 'TEAM' | 'PRO' | 'ULTIMATE',
     period: 'MONTHLY' | 'YEARLY',
     cancelAt: number | null,
     code?: string,
@@ -144,7 +179,7 @@ export class SubscriptionRepository {
     await this._subscription.model.subscription.upsert({
       where: {
         organizationId: findOrg.id,
-        ...(!code
+        ...(!code && customerId
           ? {
               organization: {
                 paymentId: customerId,
@@ -154,6 +189,7 @@ export class SubscriptionRepository {
       },
       update: {
         subscriptionTier: billing,
+        provider,
         totalChannels,
         period,
         identifier,
@@ -164,6 +200,7 @@ export class SubscriptionRepository {
       create: {
         organizationId: findOrg.id,
         subscriptionTier: billing,
+        provider,
         isLifetime: !!code,
         totalChannels,
         period,
@@ -178,6 +215,7 @@ export class SubscriptionRepository {
         id: findOrg.id,
       },
       data: {
+        isTrailing,
         allowTrial: false,
       },
     });
@@ -192,6 +230,18 @@ export class SubscriptionRepository {
     }
   }
 
+  getSubscriptionByIdentifier(identifier: string) {
+    return this._subscription.model.subscription.findFirst({
+      where: {
+        identifier,
+        deletedAt: null,
+      },
+      include: {
+        organization: true,
+      },
+    });
+  }
+
   getSubscription(organizationId: string) {
     return this._subscription.model.subscription.findFirst({
       where: {
@@ -201,11 +251,16 @@ export class SubscriptionRepository {
     });
   }
 
-  async getCreditsFrom(organizationId: string, from: dayjs.Dayjs) {
+  async getCreditsFrom(
+    organizationId: string,
+    from: dayjs.Dayjs,
+    type = 'ai_images'
+  ) {
     const load = await this._credits.model.credits.groupBy({
       by: ['organizationId'],
       where: {
         organizationId,
+        type,
         createdAt: {
           gte: from.toDate(),
         },
@@ -218,11 +273,138 @@ export class SubscriptionRepository {
     return load?.[0]?._sum?.credits || 0;
   }
 
-  useCredit(org: Organization) {
-    return this._credits.model.credits.create({
-      data: {
-        organizationId: org.id,
-        credits: 1,
+  // Requests at the same moment would all see the same sum and all get a
+  // credit, so the update takes the row of the organization first: the next
+  // request waits on it until this one commits and then counts its credit too
+  reserveCredit(
+    organizationId: string,
+    type: string,
+    limit?: { from: dayjs.Dayjs; max: number }
+  ) {
+    const data = {
+      organizationId,
+      credits: 1,
+      type,
+    };
+
+    if (!limit) {
+      return this._credits.model.credits.create({
+        data,
+        select: { id: true },
+      });
+    }
+
+    return this._transaction.model.$transaction(async (tx) => {
+      await tx.organization.update({
+        where: { id: organizationId },
+        data: { updatedAt: new Date() },
+        select: { id: true },
+      });
+
+      const used = await tx.credits.groupBy({
+        by: ['organizationId'],
+        where: {
+          organizationId,
+          type,
+          createdAt: {
+            gte: limit.from.toDate(),
+          },
+        },
+        _sum: {
+          credits: true,
+        },
+      });
+
+      if ((used?.[0]?._sum?.credits || 0) >= limit.max) {
+        return null;
+      }
+
+      return tx.credits.create({
+        data,
+        select: { id: true },
+      });
+    });
+  }
+
+  // The caller picks the id, so charging the same work twice is one row
+  chargeCredits(
+    id: string,
+    organizationId: string,
+    type: string,
+    credits: number
+  ) {
+    return this._credits.model.credits.upsert({
+      where: {
+        id,
+      },
+      create: {
+        id,
+        organizationId,
+        credits,
+        type,
+      },
+      update: {},
+      select: {
+        id: true,
+      },
+    });
+  }
+
+  refundCredits(organizationId: string, id: string) {
+    return this._credits.model.credits.deleteMany({
+      where: {
+        id,
+        organizationId,
+      },
+    });
+  }
+
+  // A grant is a negative usage row, so past usage rows stay untouched
+  grantCredits(
+    organizationId: string,
+    grants: { type: string; credits: number }[]
+  ) {
+    return this._credits.model.credits.createMany({
+      data: grants.map((grant) => ({
+        organizationId,
+        type: grant.type,
+        credits: -grant.credits,
+      })),
+    });
+  }
+
+  async getGrantedCreditsFrom(
+    organizationId: string,
+    from: dayjs.Dayjs,
+    type: string
+  ) {
+    const load = await this._credits.model.credits.aggregate({
+      where: {
+        organizationId,
+        type,
+        credits: {
+          lt: 0,
+        },
+        createdAt: {
+          gte: from.toDate(),
+        },
+      },
+      _sum: {
+        credits: true,
+      },
+    });
+
+    return -(load?._sum?.credits || 0);
+  }
+
+  deleteCreditsFrom(organizationId: string, from: dayjs.Dayjs, type: string) {
+    return this._credits.model.credits.deleteMany({
+      where: {
+        organizationId,
+        type,
+        createdAt: {
+          gte: from.toDate(),
+        },
       },
     });
   }

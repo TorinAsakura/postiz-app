@@ -1,11 +1,12 @@
+'use client';
+
 import { Button } from '@gitroom/react/form/button';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import React, { useCallback, useMemo } from 'react';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { capitalize } from 'lodash';
-import { useModals } from '@mantine/modals';
-import { TopTitle } from '@gitroom/frontend/components/launches/helpers/top.title.component';
+import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { Input } from '@gitroom/react/form/input';
 import { useForm, FormProvider, useWatch } from 'react-hook-form';
 import { Select } from '@gitroom/react/form/select';
@@ -15,8 +16,8 @@ import { AddTeamMemberDto } from '@gitroom/nestjs-libraries/dtos/settings/add.te
 import { useToaster } from '@gitroom/react/toaster/toaster';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import copy from 'copy-to-clipboard';
-import interClass from '@gitroom/react/helpers/inter.font';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+
 const roles = [
   {
     name: 'User',
@@ -49,55 +50,38 @@ export const AddMember = () => {
   });
   const submit = useCallback(
     async (values: { email: string; role: string; sendEmail: boolean }) => {
-      const { url } = await (
-        await fetch('/settings/team', {
-          method: 'POST',
-          body: JSON.stringify(values),
-        })
-      ).json();
+      const response = await fetch('/settings/team', {
+        method: 'POST',
+        body: JSON.stringify(values),
+      });
+      if (!response.ok) {
+        const { message } = await response.json().catch(() => ({} as any));
+        toast.show(
+          (Array.isArray(message) ? message[0] : message) ||
+            t('could_not_send_invitation', 'Could not send the invitation'),
+          'warning'
+        );
+        return;
+      }
+      const { url } = await response.json();
       if (values.sendEmail) {
         modals.closeAll();
-        toast.show('Invitation link sent');
+        toast.show(t('invitation_link_sent', 'Invitation link sent'));
         return;
       }
       copy(url);
       modals.closeAll();
-      toast.show('Link copied to clipboard');
+      toast.show(t('link_copied_to_clipboard', 'Link copied to clipboard'));
     },
     []
   );
-  const closeModal = useCallback(() => {
-    return modals.closeAll();
-  }, []);
 
   const t = useT();
 
   return (
     <FormProvider {...form}>
       <form onSubmit={form.handleSubmit(submit)}>
-        <div className="relative flex gap-[10px] flex-col flex-1 rounded-[4px] border border-customColor6 bg-sixth p-[16px] pt-0">
-          <TopTitle title="Add Member" />
-          <button
-            onClick={closeModal}
-            className="outline-none absolute end-[20px] top-[20px] mantine-UnstyledButton-root mantine-ActionIcon-root hover:bg-tableBorder cursor-pointer mantine-Modal-close mantine-1dcetaa"
-            type="button"
-          >
-            <svg
-              viewBox="0 0 15 15"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-            >
-              <path
-                d="M11.7816 4.03157C12.0062 3.80702 12.0062 3.44295 11.7816 3.2184C11.5571 2.99385 11.193 2.99385 10.9685 3.2184L7.50005 6.68682L4.03164 3.2184C3.80708 2.99385 3.44301 2.99385 3.21846 3.2184C2.99391 3.44295 2.99391 3.80702 3.21846 4.03157L6.68688 7.49999L3.21846 10.9684C2.99391 11.193 2.99391 11.557 3.21846 11.7816C3.44301 12.0061 3.80708 12.0061 4.03164 11.7816L7.50005 8.31316L10.9685 11.7816C11.193 12.0061 11.5571 12.0061 11.7816 11.7816C12.0062 11.557 12.0062 11.193 11.7816 10.9684L8.31322 7.49999L11.7816 4.03157Z"
-                fill="currentColor"
-                fillRule="evenodd"
-                clipRule="evenodd"
-              ></path>
-            </svg>
-          </button>
-
+        <div className="relative flex gap-[10px] flex-col flex-1 p-[16px] pt-0">
           {sendEmail && (
             <Input
               label="Email"
@@ -122,7 +106,7 @@ export const AddMember = () => {
             </div>
           </div>
           <Button type="submit" className="mt-[18px]">
-            {sendEmail ? 'Send Invitation Link' : 'Copy Link'}
+            {sendEmail ? t('send_invitation_link', 'Send Invitation Link') : t('copy_link', 'Copy Link')}
           </Button>
         </div>
       </form>
@@ -133,6 +117,7 @@ export const TeamsComponent = () => {
   const fetch = useFetch();
   const user = useUser();
   const modals = useModals();
+  const t = useT();
   const myLevel = user?.role === 'USER' ? 0 : user?.role === 'ADMIN' ? 1 : 2;
   const getLevel = useCallback(
     (role: 'USER' | 'ADMIN' | 'SUPERADMIN') =>
@@ -154,10 +139,11 @@ export const TeamsComponent = () => {
       classNames: {
         modal: 'bg-transparent text-textColor',
       },
-      withCloseButton: false,
+      title: t('top_title_add_member', 'Add Member'),
+      withCloseButton: true,
       children: <AddMember />,
     });
-  }, []);
+  }, [t]);
   const { data, mutate } = useSWR('/api/teams', loadTeam, {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
@@ -172,7 +158,7 @@ export const TeamsComponent = () => {
       async () => {
         if (
           !(await deleteDialog(
-            'Are you sure you want to remove this team member?'
+            t('are_you_sure_remove_team_member', 'Are you sure you want to remove this team member?')
           ))
         ) {
           return;
@@ -182,10 +168,8 @@ export const TeamsComponent = () => {
         });
         await mutate();
       },
-    []
+    [t]
   );
-
-  const t = useT();
 
   return (
     <div className="flex flex-col">
@@ -205,15 +189,15 @@ export const TeamsComponent = () => {
               </div>
               <div className="flex-1">
                 {p.role === 'USER'
-                  ? 'User'
+                  ? t('user', 'User')
                   : p.role === 'ADMIN'
-                  ? 'Admin'
-                  : 'Super Admin'}
+                  ? t('admin', 'Admin')
+                  : t('super_admin', 'Super Admin')}
               </div>
               {+myLevel > +getLevel(p.role) ? (
                 <div className="flex-1 flex justify-end">
                   <Button
-                    className={`!bg-customColor3 !h-[24px] border border-customColor21 rounded-[4px] text-[12px] ${interClass}`}
+                    className={`!bg-customColor3 !h-[24px] border border-customColor21 rounded-[4px] text-[12px]`}
                     onClick={remove(p)}
                     secondary={true}
                   >

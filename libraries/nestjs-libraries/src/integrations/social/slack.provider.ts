@@ -4,23 +4,54 @@ import {
   PostResponse,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
-import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
-import { SocialAbstract } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
+import {
+  BadBody,
+  RefreshToken,
+  SocialAbstract,
+  ValidityMedia,
+} from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import dayjs from 'dayjs';
 import { Integration } from '@prisma/client';
+import { SlackDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/slack.dto';
+import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 
 export class SlackProvider extends SocialAbstract implements SocialProvider {
+  override maxConcurrentJob = 10; // Slack limits are per workspace
   identifier = 'slack';
   name = 'Slack';
   isBetweenSteps = false;
+  editor = 'normal' as const;
+  // groups:read is left out on purpose: everyone in the Postiz organization
+  // sees the same channel picker, and Slack's privacy model forbids showing
+  // private channel names to people who aren't members of them.
   scopes = [
     'channels:read',
     'chat:write',
     'users:read',
-    'groups:read',
     'channels:join',
     'chat:write.customize',
   ];
+  dto = SlackDto;
+
+  // Media goes out as Block Kit image blocks, which Slack only accepts for
+  // png / jpg / gif; an mp4 makes chat.postMessage reject the whole message.
+  override async checkValidity(
+    posts: Array<ValidityMedia[]>
+  ): Promise<string | true> {
+    const hasVideo = posts?.some((post) =>
+      post?.some((item) => (item?.path?.indexOf?.('mp4') ?? -1) > -1)
+    );
+    if (hasVideo) {
+      return 'No video support for Slack, only images';
+    }
+    return true;
+  }
+
+  maxLength() {
+    return 400000;
+  }
+
   async refreshToken(refreshToken: string): Promise<AuthTokenDetails> {
     return {
       refreshToken: '',
@@ -33,7 +64,7 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
     };
   }
   async generateAuthUrl() {
-    const state = makeId(6);
+    const state = makeSecureId(6);
 
     return {
       url: `https://slack.com/oauth/v2/authorize?client_id=${
@@ -44,8 +75,8 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
             ? 'https://redirectmeto.com/'
             : ''
         }${process?.env?.FRONTEND_URL}/integrations/social/slack`
-      )}&scope=channels:read,chat:write,users:read,groups:read,channels:join,chat:write.customize&state=${state}`,
-      codeVerifier: makeId(10),
+      )}&scope=channels:read,chat:write,users:read,channels:join,chat:write.customize&state=${state}`,
+      codeVerifier: makeSecureId(10),
       state,
     };
   }
@@ -93,15 +124,19 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
       accessToken: access_token,
       refreshToken: 'null',
       expiresIn: dayjs().add(100, 'years').unix() - dayjs().unix(),
-      picture: user.profile.image_original,
+      picture: user?.profile?.image_original || '',
       username: user.name,
     };
   }
 
+  @Tool({
+    description: 'Get list of channels',
+    dataSchema: [],
+  })
   async channels(accessToken: string, params: any, id: string) {
     const list = await (
       await fetch(
-        `https://slack.com/api/conversations.list?types=public_channel,private_channel`,
+        `https://slack.com/api/conversations.list?types=public_channel`,
         {
           method: 'GET',
           headers: {
@@ -117,12 +152,42 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
     }));
   }
 
+  // Slack answers HTTP 200 with { ok: false, error } on failures, so the post
+  // used to be marked completed with no message in the channel.
+  private checkApiError(all: any) {
+    if (all?.ok !== false) {
+      return;
+    }
+    const json = JSON.stringify(all);
+    const message =
+      [all.error, ...(all.errors || [])].filter(Boolean).join(': ') ||
+      'Slack rejected the request';
+    if (
+      [
+        'invalid_auth',
+        'token_revoked',
+        'token_expired',
+        'account_inactive',
+      ].includes(all.error)
+    ) {
+      throw new RefreshToken(this.identifier, json, Buffer.from('{}'), message);
+    }
+    if (all.error === 'ratelimited') {
+      throw new Error(message);
+    }
+    throw new BadBody(this.identifier, json, Buffer.from('{}'), message);
+  }
+
   async post(
     id: string,
     accessToken: string,
     postDetails: PostDetails[],
     integration: Integration
   ): Promise<PostResponse[]> {
+    const [firstPost] = postDetails;
+    const channel = firstPost.settings.channel;
+
+    // Join the channel first
     await fetch(`https://slack.com/api/conversations.join`, {
       method: 'POST',
       headers: {
@@ -130,48 +195,135 @@ export class SlackProvider extends SocialAbstract implements SocialProvider {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        channel: postDetails[0].settings.channel,
+        channel,
       }),
     });
 
-    let lastId = '';
-    for (const post of postDetails) {
-      const { ts } = await (
-        await fetch(`https://slack.com/api/chat.postMessage`, {
-          method: 'POST',
+    // Post the main message
+    const posted = await (
+      await fetch(`https://slack.com/api/chat.postMessage`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          channel,
+          username: integration.name,
+          icon_url: integration.picture,
+          blocks: [
+            {
+              type: 'section',
+              text: {
+                type: 'mrkdwn',
+                text: firstPost.message,
+              },
+            },
+            ...(firstPost.media?.length
+              ? firstPost.media.map((m) => ({
+                  type: 'image',
+                  image_url: m.path,
+                  alt_text: '',
+                }))
+              : []),
+          ],
+        }),
+      })
+    ).json();
+    this.checkApiError(posted);
+    const { ts, channel: responseChannel } = posted;
+
+    // Get permalink for the message
+    const { permalink } = await (
+      await fetch(
+        `https://slack.com/api/chat.getPermalink?channel=${responseChannel}&message_ts=${ts}`,
+        {
+          method: 'GET',
           headers: {
             Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            channel: postDetails[0].settings.channel,
-            username: integration.name,
-            icon_url: integration.picture,
-            ...(lastId ? { thread_ts: lastId } : {}),
-            blocks: [
-              {
-                type: 'section',
-                text: {
-                  type: 'mrkdwn',
-                  text: post.message,
-                },
+        }
+      )
+    ).json();
+
+    return [
+      {
+        id: firstPost.id,
+        postId: ts,
+        releaseURL: permalink || '',
+        status: 'posted',
+      },
+    ];
+  }
+
+  async comment(
+    id: string,
+    postId: string,
+    lastCommentId: string | undefined,
+    accessToken: string,
+    postDetails: PostDetails[],
+    integration: Integration
+  ): Promise<PostResponse[]> {
+    const [commentPost] = postDetails;
+    const channel = commentPost.settings.channel;
+    const threadTs = lastCommentId || postId;
+
+    // Post the threaded reply
+    const posted = await (
+      await fetch(`https://slack.com/api/chat.postMessage`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          channel,
+          username: integration.name,
+          icon_url: integration.picture,
+          thread_ts: threadTs,
+          blocks: [
+            {
+              type: 'section',
+              text: {
+                type: 'mrkdwn',
+                text: commentPost.message,
               },
-              ...(post.media?.length
-                ? post.media.map((m) => ({
-                    type: 'image',
-                    image_url: m.url,
-                    alt_text: '',
-                  }))
-                : []),
-            ],
-          }),
-        })
-      ).json();
+            },
+            ...(commentPost.media?.length
+              ? commentPost.media.map((m) => ({
+                  type: 'image',
+                  image_url: m.path,
+                  alt_text: '',
+                }))
+              : []),
+          ],
+        }),
+      })
+    ).json();
+    this.checkApiError(posted);
+    const { ts, channel: responseChannel } = posted;
 
-      lastId = ts;
-    }
+    // Get permalink for the comment
+    const { permalink } = await (
+      await fetch(
+        `https://slack.com/api/chat.getPermalink?channel=${responseChannel}&message_ts=${ts}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
+      )
+    ).json();
 
-    return [];
+    return [
+      {
+        id: commentPost.id,
+        postId: ts,
+        releaseURL: permalink || '',
+        status: 'posted',
+      },
+    ];
   }
 
   async changeProfilePicture(id: string, accessToken: string, url: string) {

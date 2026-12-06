@@ -1,225 +1,479 @@
 'use client';
 
-import { useCalendar } from '@gitroom/frontend/components/launches/calendar.context';
+import { useCalendar, ListStateFilter } from '@gitroom/frontend/components/launches/calendar.context';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
-import { useCallback } from 'react';
-import { isUSCitizen } from './helpers/isuscitizen.utils';
+import { useCallback, useState } from 'react';
 import { SelectCustomer } from '@gitroom/frontend/components/launches/select.customer';
+import { SelectChannels } from '@gitroom/frontend/components/launches/select.channels';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import i18next from 'i18next';
+import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
+import { BottomSheet } from '@gitroom/frontend/components/ui/bottom.sheet.component';
+import { FilterIcon } from '@gitroom/frontend/components/ui/icons';
+
+// Helper function to get start and end dates based on display type
+function getDateRange(
+  display: 'day' | 'week' | 'month' | 'list',
+  referenceDate?: string
+) {
+  const date = referenceDate ? newDayjs(referenceDate) : newDayjs();
+
+  switch (display) {
+    case 'day':
+      return {
+        startDate: date.format('YYYY-MM-DD'),
+        endDate: date.format('YYYY-MM-DD'),
+      };
+    case 'week':
+      return {
+        startDate: date.startOf('isoWeek').format('YYYY-MM-DD'),
+        endDate: date.endOf('isoWeek').format('YYYY-MM-DD'),
+      };
+    case 'month':
+      return {
+        startDate: date.startOf('month').format('YYYY-MM-DD'),
+        endDate: date.endOf('month').format('YYYY-MM-DD'),
+      };
+    case 'list':
+      return {
+        startDate: date.format('YYYY-MM-DD'),
+        endDate: date.format('YYYY-MM-DD'),
+      };
+  }
+}
 
 export const Filters = () => {
-  const week = useCalendar();
+  const calendar = useCalendar();
   const t = useT();
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   // Set dayjs locale based on current language
   const currentLanguage = i18next.resolvedLanguage || 'en';
-  dayjs.locale(currentLanguage);
+  dayjs.locale();
 
-  const betweenDates =
-    week.display === 'day'
-      ? dayjs()
-          .year(week.currentYear)
-          .isoWeek(week.currentWeek)
-          .day(week.currentDay)
-          .format('L')
-      : week.display === 'week'
-      ? dayjs()
-          .year(week.currentYear)
-          .isoWeek(week.currentWeek)
-          .startOf('isoWeek')
-          .format('L') +
-        ' - ' +
-        dayjs()
-          .year(week.currentYear)
-          .isoWeek(week.currentWeek)
-          .endOf('isoWeek')
-          .format('L')
-      : dayjs()
-          .year(week.currentYear)
-          .month(week.currentMonth)
-          .startOf('month')
-          .format('L') +
-        ' - ' +
-        dayjs()
-          .year(week.currentYear)
-          .month(week.currentMonth)
-          .endOf('month')
-          .format('L');
+  // Calculate display date range text, short is the phone version
+  const getDisplayText = (short?: boolean) => {
+    const startDate = newDayjs(calendar.startDate);
+    const endDate = newDayjs(calendar.endDate);
+
+    switch (calendar.display) {
+      case 'day':
+        return startDate.format(short ? 'ddd (L)' : 'dddd (L)');
+      case 'week':
+        return `${startDate.format('L')} - ${endDate.format('L')}`;
+      case 'month':
+        return startDate.format('MMMM YYYY');
+      default:
+        return '';
+    }
+  };
+
+  const setToday = useCallback(() => {
+    const today = newDayjs();
+    const currentRange = getDateRange(
+      calendar.display as 'day' | 'week' | 'month'
+    );
+
+    // Check if we're already showing today's range
+    if (
+      calendar.startDate === currentRange.startDate &&
+      calendar.endDate === currentRange.endDate
+    ) {
+      return; // No need to set the same range
+    }
+
+    calendar.setFilters({
+      startDate: currentRange.startDate,
+      endDate: currentRange.endDate,
+      display: calendar.display as 'day' | 'week' | 'month',
+      customer: calendar.customer,
+    });
+  }, [calendar]);
+
   const setDay = useCallback(() => {
-    week.setFilters({
-      currentDay: +dayjs().day() as 0 | 1 | 2 | 3 | 4 | 5 | 6,
-      currentWeek: dayjs().isoWeek(),
-      currentYear: dayjs().year(),
-      currentMonth: dayjs().month(),
+    // If already in day view and showing today, don't change
+    if (calendar.display === 'day') {
+      const todayRange = getDateRange('day');
+      if (calendar.startDate === todayRange.startDate) {
+        return;
+      }
+    }
+
+    const range = getDateRange('day');
+    calendar.setFilters({
+      startDate: range.startDate,
+      endDate: range.endDate,
       display: 'day',
-      customer: week.customer,
+      customer: calendar.customer,
     });
-  }, [week]);
+  }, [calendar]);
+
   const setWeek = useCallback(() => {
-    week.setFilters({
-      currentDay: +dayjs().day() as 0 | 1 | 2 | 3 | 4 | 5 | 6,
-      currentWeek: dayjs().isoWeek(),
-      currentYear: dayjs().year(),
-      currentMonth: dayjs().month(),
+    // If already in week view and showing current week, don't change
+    if (calendar.display === 'week') {
+      const currentWeekRange = getDateRange('week');
+      if (calendar.startDate === currentWeekRange.startDate) {
+        return;
+      }
+    }
+
+    const range = getDateRange('week');
+    calendar.setFilters({
+      startDate: range.startDate,
+      endDate: range.endDate,
       display: 'week',
-      customer: week.customer,
+      customer: calendar.customer,
     });
-  }, [week]);
+  }, [calendar]);
+
   const setMonth = useCallback(() => {
-    week.setFilters({
-      currentDay: +dayjs().day() as 0 | 1 | 2 | 3 | 4 | 5 | 6,
-      currentMonth: dayjs().month(),
-      currentWeek: dayjs().isoWeek(),
-      currentYear: dayjs().year(),
+    // If already in month view and showing current month, don't change
+    if (calendar.display === 'month') {
+      const currentMonthRange = getDateRange('month');
+      if (calendar.startDate === currentMonthRange.startDate) {
+        return;
+      }
+    }
+
+    const range = getDateRange('month');
+    calendar.setFilters({
+      startDate: range.startDate,
+      endDate: range.endDate,
       display: 'month',
-      customer: week.customer,
+      customer: calendar.customer,
     });
-  }, [week]);
+  }, [calendar]);
+
+  const setList = useCallback(() => {
+    if (calendar.display === 'list') {
+      return;
+    }
+
+    const range = getDateRange('list');
+    calendar.setFilters({
+      startDate: range.startDate,
+      endDate: range.endDate,
+      display: 'list',
+      customer: calendar.customer,
+    });
+  }, [calendar]);
+
+  const setCalendarView = useCallback(() => {
+    if (calendar.display !== 'list') {
+      return;
+    }
+
+    const range = getDateRange('week');
+    calendar.setFilters({
+      startDate: range.startDate,
+      endDate: range.endDate,
+      display: 'week',
+      customer: calendar.customer,
+    });
+  }, [calendar]);
+
   const setCustomer = useCallback(
     (customer: string) => {
-      week.setFilters({
-        currentDay: week.currentDay,
-        currentMonth: week.currentMonth,
-        currentWeek: week.currentWeek,
-        currentYear: week.currentYear,
-        display: week.display as any,
+      if (calendar.customer === customer) {
+        return; // No need to set the same customer
+      }
+      calendar.setFilters({
+        startDate: calendar.startDate,
+        endDate: calendar.endDate,
+        display: calendar.display as 'day' | 'week' | 'month',
         customer: customer,
       });
     },
-    [week]
+    [calendar]
   );
+
   const next = useCallback(() => {
-    const increaseDay = week.display === 'day';
-    const increaseWeek =
-      week.display === 'week' ||
-      (week.display === 'day' && week.currentDay === 6);
-    const increaseMonth =
-      week.display === 'month' || (increaseWeek && week.currentWeek === 52);
-    week.setFilters({
-      customer: week.customer,
-      currentDay: (!increaseDay
-        ? 0
-        : week.currentDay === 6
-        ? 0
-        : week.currentDay + 1) as 0 | 1 | 2 | 3 | 4 | 5 | 6,
-      currentWeek: !increaseWeek
-        ? week.currentWeek
-        : week.currentWeek === 52
-        ? 1
-        : week.currentWeek + 1,
-      currentYear: !increaseMonth
-        ? week.currentYear
-        : week.currentMonth === 11
-        ? week.currentYear + 1
-        : week.currentYear,
-      display: week.display as any,
-      currentMonth: !increaseMonth
-        ? week.currentMonth
-        : week.currentMonth === 11
-        ? 0
-        : week.currentMonth + 1,
+    const currentStart = newDayjs(calendar.startDate);
+    let nextStart: dayjs.Dayjs;
+
+    switch (calendar.display) {
+      case 'day':
+        nextStart = currentStart.add(1, 'day');
+        break;
+      case 'week':
+        nextStart = currentStart.add(1, 'week');
+        break;
+      case 'month':
+        nextStart = currentStart.add(1, 'month');
+        break;
+      default:
+        nextStart = currentStart.add(1, 'week');
+    }
+
+    const range = getDateRange(
+      calendar.display as 'day' | 'week' | 'month',
+      nextStart.format('YYYY-MM-DD')
+    );
+    calendar.setFilters({
+      startDate: range.startDate,
+      endDate: range.endDate,
+      display: calendar.display as 'day' | 'week' | 'month',
+      customer: calendar.customer,
     });
-  }, [
-    week.display,
-    week.currentMonth,
-    week.currentWeek,
-    week.currentYear,
-    week.currentDay,
-  ]);
+  }, [calendar]);
+
   const previous = useCallback(() => {
-    const decreaseDay = week.display === 'day';
-    const decreaseWeek =
-      week.display === 'week' ||
-      (week.display === 'day' && week.currentDay === 0);
-    const decreaseMonth =
-      week.display === 'month' || (decreaseWeek && week.currentWeek === 1);
-    week.setFilters({
-      customer: week.customer,
-      currentDay: (!decreaseDay
-        ? 0
-        : week.currentDay === 0
-        ? 6
-        : week.currentDay - 1) as 0 | 1 | 2 | 3 | 4 | 5 | 6,
-      currentWeek: !decreaseWeek
-        ? week.currentWeek
-        : week.currentWeek === 1
-        ? 52
-        : week.currentWeek - 1,
-      currentYear: !decreaseMonth
-        ? week.currentYear
-        : week.currentMonth === 0
-        ? week.currentYear - 1
-        : week.currentYear,
-      display: week.display as any,
-      currentMonth: !decreaseMonth
-        ? week.currentMonth
-        : week.currentMonth === 0
-        ? 11
-        : week.currentMonth - 1,
+    const currentStart = newDayjs(calendar.startDate);
+    let prevStart: dayjs.Dayjs;
+
+    switch (calendar.display) {
+      case 'day':
+        prevStart = currentStart.subtract(1, 'day');
+        break;
+      case 'week':
+        prevStart = currentStart.subtract(1, 'week');
+        break;
+      case 'month':
+        prevStart = currentStart.subtract(1, 'month');
+        break;
+      default:
+        prevStart = currentStart.subtract(1, 'week');
+    }
+
+    const range = getDateRange(
+      calendar.display as 'day' | 'week' | 'month',
+      prevStart.format('YYYY-MM-DD')
+    );
+    calendar.setFilters({
+      startDate: range.startDate,
+      endDate: range.endDate,
+      display: calendar.display as 'day' | 'week' | 'month',
+      customer: calendar.customer,
     });
-  }, [
-    week.display,
-    week.currentMonth,
-    week.currentWeek,
-    week.currentYear,
-    week.currentDay,
-  ]);
+  }, [calendar]);
+
+  const setCurrent = useCallback(
+    (type: 'day' | 'week' | 'month') => () => {
+      if (type === 'day') {
+        setDay();
+      } else if (type === 'week') {
+        setWeek();
+      } else if (type === 'month') {
+        setMonth();
+      }
+    },
+    [setDay, setWeek, setMonth]
+  );
+
+  const isListView = calendar.display === 'list';
+
+  const setListStateFilter = useCallback(
+    (next: ListStateFilter) => () => {
+      if (calendar.listState === next) return;
+      calendar.setListState(next);
+    },
+    [calendar]
+  );
+
+  const listStateOptions: { value: ListStateFilter; label: string }[] = [
+    { value: 'all', label: t('all', 'All') },
+    { value: 'scheduled', label: t('scheduled', 'Scheduled') },
+    { value: 'draft', label: t('draft', 'Draft') },
+    { value: 'published', label: t('published', 'Published') },
+  ];
+
+  const previousPage = useCallback(() => {
+    if (calendar.listPage > 0) {
+      calendar.setListPage(calendar.listPage - 1);
+    }
+  }, [calendar]);
+
+  const nextPage = useCallback(() => {
+    if (calendar.listPage < calendar.listTotalPages - 1) {
+      calendar.setListPage(calendar.listPage + 1);
+    }
+  }, [calendar]);
+
   return (
-    <div className="text-textColor flex flex-col md:flex-row gap-[8px] items-center select-none">
-      <div className="flex flex-grow flex-row">
-        <div onClick={previous} className="cursor-pointer text-textColor rtl:rotate-180">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
+    <div className="text-textColor flex flex-row flex-wrap gap-[8px] items-center select-none">
+      {/* phones: view switcher and filter first, then the date or list row */}
+      {!isListView && (
+        <div className="flex flex-grow flex-row items-center gap-[10px] mobile:order-3 mobile:basis-full mobile:min-w-0 mobile:gap-[8px]">
+          <div className="border h-[42px] border-newTableBorder bg-newTableBorder gap-[1px] flex items-center rounded-[8px] overflow-hidden mobile:flex-1 mobile:min-w-0">
+            <div
+              onClick={previous}
+              className="cursor-pointer text-textColor rtl:rotate-180 px-[9px] mobile:px-0 mobile:w-[36px] bg-newBgColorInner h-full flex items-center justify-center hover:text-textItemFocused hover:bg-boxFocused"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="8"
+                height="12"
+                viewBox="0 0 8 12"
+                fill="none"
+              >
+                <path
+                  d="M6.5 11L1.5 6L6.5 1"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+            <div className="min-w-[200px] mobile:min-w-0 mobile:flex-1 text-center bg-newBgColorInner h-full flex items-center justify-center">
+              <div className="py-[3px] px-[9px] mobile:px-[4px] rounded-[5px] transition-all text-[14px] mobile:truncate">
+                <span className="mobile:hidden">{getDisplayText()}</span>
+                <span className="hidden mobile:inline">
+                  {getDisplayText(true)}
+                </span>
+              </div>
+            </div>
+            <div
+              onClick={next}
+              className="cursor-pointer text-textColor rtl:rotate-180 px-[9px] mobile:px-0 mobile:w-[36px] bg-newBgColorInner h-full flex items-center justify-center hover:text-textItemFocused hover:bg-boxFocused"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="8"
+                height="12"
+                viewBox="0 0 8 12"
+                fill="none"
+              >
+                <path
+                  d="M1.5 11L6.5 6L1.5 1"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          </div>
+          <div className="flex-1 mobile:flex-none text-[14px] font-[500]">
+            <div className="text-center flex h-[42px]">
+              <div
+                onClick={setToday}
+                className="hover:text-textItemFocused hover:bg-boxFocused py-[3px] px-[9px] flex justify-center items-center rounded-[8px] transition-all cursor-pointer text-[14px] bg-newBgColorInner border border-newTableBorder"
+              >
+                {t('today', 'Today')}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {isListView && (
+        <div className="flex flex-grow flex-row items-center gap-[10px] mobile:flex-wrap mobile:order-3 mobile:basis-full mobile:min-w-0 mobile:gap-[8px]">
+          <div
+            className={clsx(
+              'border h-[42px] border-newTableBorder bg-newTableBorder gap-[1px] flex items-center rounded-[8px] overflow-hidden mobile:order-2 mobile:w-full',
+              calendar.listTotalPages <= 1 && 'mobile:hidden'
+            )}
           >
-            <path
-              d="M13.1644 15.5866C13.3405 15.7628 13.4395 16.0016 13.4395 16.2507C13.4395 16.4998 13.3405 16.7387 13.1644 16.9148C12.9883 17.0909 12.7494 17.1898 12.5003 17.1898C12.2513 17.1898 12.0124 17.0909 11.8363 16.9148L5.58629 10.6648C5.49889 10.5777 5.42954 10.4742 5.38222 10.3602C5.3349 10.2463 5.31055 10.1241 5.31055 10.0007C5.31055 9.87732 5.3349 9.75515 5.38222 9.64119C5.42954 9.52724 5.49889 9.42375 5.58629 9.33665L11.8363 3.08665C12.0124 2.91053 12.2513 2.81158 12.5003 2.81158C12.7494 2.81158 12.9883 2.91053 13.1644 3.08665C13.3405 3.26277 13.4395 3.50164 13.4395 3.75071C13.4395 3.99978 13.3405 4.23865 13.1644 4.41477L7.57925 9.99993L13.1644 15.5866Z"
-              fill="currentColor"
-            />
-          </svg>
+            <div
+              onClick={previousPage}
+              className={clsx(
+                'text-textColor rtl:rotate-180 px-[9px] mobile:px-0 mobile:w-[36px] bg-newBgColorInner h-full flex items-center justify-center',
+                calendar.listPage > 0
+                  ? 'cursor-pointer hover:text-textItemFocused hover:bg-boxFocused'
+                  : 'opacity-50 cursor-not-allowed'
+              )}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="8"
+                height="12"
+                viewBox="0 0 8 12"
+                fill="none"
+              >
+                <path
+                  d="M6.5 11L1.5 6L6.5 1"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+            <div className="min-w-[200px] mobile:min-w-0 mobile:flex-1 text-center bg-newBgColorInner h-full flex items-center justify-center">
+              <div className="py-[3px] px-[9px] rounded-[5px] transition-all text-[14px]">
+                {t('page', 'Page')} {calendar.listPage + 1} {t('of', 'of')} {Math.max(1, calendar.listTotalPages)}
+              </div>
+            </div>
+            <div
+              onClick={nextPage}
+              className={clsx(
+                'text-textColor rtl:rotate-180 px-[9px] mobile:px-0 mobile:w-[36px] bg-newBgColorInner h-full flex items-center justify-center',
+                calendar.listPage < calendar.listTotalPages - 1
+                  ? 'cursor-pointer hover:text-textItemFocused hover:bg-boxFocused'
+                  : 'opacity-50 cursor-not-allowed'
+              )}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="8"
+                height="12"
+                viewBox="0 0 8 12"
+                fill="none"
+              >
+                <path
+                  d="M1.5 11L6.5 6L1.5 1"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+          </div>
+          <div className="flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:order-1 mobile:w-full mobile:overflow-x-auto">
+            {listStateOptions.map((option) => (
+              <div
+                key={option.value}
+                onClick={setListStateFilter(option.value)}
+                className={clsx(
+                  'pt-[6px] pb-[5px] cursor-pointer min-w-[80px] px-[12px] text-center rounded-[6px] mobile:flex-1 mobile:min-w-fit mobile:px-[8px] mobile:whitespace-nowrap',
+                  calendar.listState === option.value &&
+                    'text-textItemFocused bg-boxFocused'
+                )}
+              >
+                {option.label}
+              </div>
+            ))}
+          </div>
+          <div className="flex-1 mobile:hidden" />
         </div>
-        <div className="w-[80px] text-center">
-          {week.display === 'day'
-            ? `${dayjs()
-                .month(week.currentMonth)
-                .week(week.currentWeek)
-                .day(week.currentDay)
-                .format('dddd')}`
-            : week.display === 'week'
-            ? t('week_number', 'Week {{number}}', { number: week.currentWeek })
-            : dayjs().month(week.currentMonth).format('MMMM')}
-        </div>
-        <div onClick={next} className="cursor-pointer text-textColor rtl:rotate-180">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="20"
-            height="20"
-            viewBox="0 0 20 20"
-            fill="none"
-          >
-            <path
-              d="M14.4137 10.6633L8.16374 16.9133C7.98761 17.0894 7.74874 17.1884 7.49967 17.1884C7.2506 17.1884 7.01173 17.0894 6.83561 16.9133C6.65949 16.7372 6.56055 16.4983 6.56055 16.2492C6.56055 16.0002 6.65949 15.7613 6.83561 15.5852L12.4223 10L6.83717 4.41331C6.74997 4.3261 6.68079 4.22257 6.6336 4.10863C6.5864 3.99469 6.56211 3.87257 6.56211 3.74925C6.56211 3.62592 6.5864 3.5038 6.6336 3.38986C6.68079 3.27592 6.74997 3.17239 6.83717 3.08518C6.92438 2.99798 7.02791 2.9288 7.14185 2.88161C7.25579 2.83441 7.37791 2.81012 7.50124 2.81012C7.62456 2.81012 7.74668 2.83441 7.86062 2.88161C7.97456 2.9288 8.07809 2.99798 8.1653 3.08518L14.4153 9.33518C14.5026 9.42238 14.5718 9.52596 14.619 9.63997C14.6662 9.75398 14.6904 9.87618 14.6903 9.99957C14.6901 10.123 14.6656 10.2451 14.6182 10.359C14.5707 10.4729 14.5012 10.5763 14.4137 10.6633Z"
-              fill="currentColor"
-            />
-          </svg>
-        </div>
-        <div className="flex-1">{betweenDates}</div>
+      )}
+      {/* phones get a single filter button that opens the filters sheet */}
+      <div className="contents mobile:hidden">
+        <SelectCustomer
+          customer={calendar.customer as string}
+          onChange={(customer: string) => setCustomer(customer)}
+          integrations={calendar.integrations}
+        />
+        <SelectChannels />
       </div>
-      <SelectCustomer
-        customer={week.customer as string}
-        onChange={(customer: string) => setCustomer(customer)}
-        integrations={week.integrations}
-      />
-      <div className="flex flex-row">
+      {calendar.integrations.length > 1 && (
+        <div
+          onClick={() => setFiltersOpen(true)}
+          className={clsx(
+            'hidden mobile:flex mobile:order-2 relative w-[42px] h-[42px] rounded-[8px] border justify-center items-center cursor-pointer',
+            calendar.selectedChannels
+              ? 'border-[#612BD3] text-[#612BD3]'
+              : 'border-newTableBorder'
+          )}
+        >
+          <FilterIcon />
+          {calendar.selectedChannels && (
+            <div className="absolute top-[6px] end-[6px] w-[6px] h-[6px] rounded-full bg-[#612BD3]" />
+          )}
+        </div>
+      )}
+      <div
+        className={clsx(
+          'flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:order-1 mobile:flex-1 mobile:overflow-x-auto',
+          isListView && 'hidden mobile:flex'
+        )}
+      >
         <div
           className={clsx(
-            'border border-tableBorder p-[10px] cursor-pointer',
-            week.display === 'day' && 'bg-tableBorder'
+            'pt-[6px] pb-[5px] cursor-pointer w-[74px] mobile:w-auto mobile:flex-1 mobile:min-w-fit mobile:px-[6px] mobile:whitespace-nowrap text-center rounded-[6px]',
+            calendar.display === 'day' && 'text-textItemFocused bg-boxFocused'
           )}
           onClick={setDay}
         >
@@ -227,8 +481,8 @@ export const Filters = () => {
         </div>
         <div
           className={clsx(
-            'border border-tableBorder p-[10px] cursor-pointer',
-            week.display === 'week' && 'bg-tableBorder'
+            'pt-[6px] pb-[5px] cursor-pointer w-[74px] mobile:w-auto mobile:flex-1 mobile:min-w-fit mobile:px-[6px] mobile:whitespace-nowrap text-center rounded-[6px]',
+            calendar.display === 'week' && 'text-textItemFocused bg-boxFocused'
           )}
           onClick={setWeek}
         >
@@ -236,14 +490,92 @@ export const Filters = () => {
         </div>
         <div
           className={clsx(
-            'border border-tableBorder p-[10px] cursor-pointer',
-            week.display === 'month' && 'bg-tableBorder'
+            'pt-[6px] pb-[5px] cursor-pointer w-[74px] mobile:w-auto mobile:flex-1 mobile:min-w-fit mobile:px-[6px] mobile:whitespace-nowrap text-center rounded-[6px]',
+            calendar.display === 'month' && 'text-textItemFocused bg-boxFocused'
           )}
           onClick={setMonth}
         >
           {t('month', 'Month')}
         </div>
+        {/* the list toggle joins the view switcher on phones */}
+        <div
+          className={clsx(
+            'hidden mobile:block pt-[6px] pb-[5px] cursor-pointer mobile:flex-1 mobile:min-w-fit mobile:px-[6px] mobile:whitespace-nowrap text-center rounded-[6px]',
+            isListView && 'text-textItemFocused bg-boxFocused'
+          )}
+          onClick={setList}
+        >
+          {t('list', 'List')}
+        </div>
       </div>
+      <div className="flex flex-row p-[4px] border border-newTableBorder rounded-[8px] text-[14px] font-[500] mobile:hidden">
+        <div
+          onClick={setCalendarView}
+          className={clsx(
+            'pt-[6px] pb-[5px] cursor-pointer flex justify-center items-center w-[34px] text-center rounded-[6px]',
+            !isListView && 'text-textItemFocused bg-boxFocused'
+          )}
+        >
+          {/*calendar*/}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="17"
+            height="19"
+            viewBox="0 0 17 19"
+            fill="none"
+          >
+            <path
+              d="M15.75 7.41667H0.75M11.5833 0.75V4.08333M4.91667 0.75V4.08333M4.75 17.4167H11.75C13.1501 17.4167 13.8502 17.4167 14.385 17.1442C14.8554 16.9045 15.2378 16.522 15.4775 16.0516C15.75 15.5169 15.75 14.8168 15.75 13.4167V6.41667C15.75 5.01654 15.75 4.31647 15.4775 3.78169C15.2378 3.31129 14.8554 2.92883 14.385 2.68915C13.8502 2.41667 13.1501 2.41667 11.75 2.41667H4.75C3.34987 2.41667 2.6498 2.41667 2.11502 2.68915C1.64462 2.92883 1.26217 3.31129 1.02248 3.78169C0.75 4.31647 0.75 5.01654 0.75 6.41667V13.4167C0.75 14.8168 0.75 15.5169 1.02248 16.0516C1.26217 16.522 1.64462 16.9045 2.11502 17.1442C2.6498 17.4167 3.34987 17.4167 4.75 17.4167Z"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+        <div
+          onClick={setList}
+          className={clsx(
+            'pt-[6px] pb-[5px] flex justify-center items-center cursor-pointer w-[34px] text-center rounded-[6px]',
+            isListView && 'text-textItemFocused bg-boxFocused'
+          )}
+        >
+          {/*list*/}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="20"
+            height="20"
+            viewBox="0 0 20 20"
+            fill="none"
+          >
+            <path
+              d="M17.5 10L7.5 10M17.5 5.00002L7.5 5.00002M17.5 15L7.5 15M4.16667 10C4.16667 10.4603 3.79357 10.8334 3.33333 10.8334C2.8731 10.8334 2.5 10.4603 2.5 10C2.5 9.53978 2.8731 9.16669 3.33333 9.16669C3.79357 9.16669 4.16667 9.53978 4.16667 10ZM4.16667 5.00002C4.16667 5.46026 3.79357 5.83335 3.33333 5.83335C2.8731 5.83335 2.5 5.46026 2.5 5.00002C2.5 4.53978 2.8731 4.16669 3.33333 4.16669C3.79357 4.16669 4.16667 4.53978 4.16667 5.00002ZM4.16667 15C4.16667 15.4603 3.79357 15.8334 3.33333 15.8334C2.8731 15.8334 2.5 15.4603 2.5 15C2.5 14.5398 2.8731 14.1667 3.33333 14.1667C3.79357 14.1667 4.16667 14.5398 4.16667 15Z"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      </div>
+      {filtersOpen && (
+        <BottomSheet
+          title={t('select_channels', 'Select Channels')}
+          onClose={() => setFiltersOpen(false)}
+          button={{
+            label: t('done', 'Done'),
+            onClick: () => setFiltersOpen(false),
+          }}
+        >
+          <SelectCustomer
+            list={true}
+            customer={calendar.customer as string}
+            onChange={(customer: string) => setCustomer(customer)}
+            integrations={calendar.integrations}
+          />
+          <SelectChannels list={true} />
+        </BottomSheet>
+      )}
     </div>
   );
 };
