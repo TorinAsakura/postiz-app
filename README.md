@@ -179,6 +179,10 @@ does not remove another client's listeners or mix their JSON-RPC responses.
 Run `pnpm test:backend` for the backend/provider regression tests and
 `pnpm build:backend` for the production compiler configuration.
 
+The maintenance Prisma schema retains the legacy `User.marketplace` column
+without exposing it in the generated client. This keeps existing data when
+upgrading from the earlier maintenance release.
+
 ## Sponsor Postiz
 
 We now offer a few options to sponsor Postiz:
