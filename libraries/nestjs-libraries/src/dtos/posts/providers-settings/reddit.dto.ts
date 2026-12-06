@@ -2,6 +2,7 @@ import {
   ArrayMinSize,
   IsBoolean,
   IsDefined,
+  IsIn,
   IsString,
   IsUrl,
   Matches,
@@ -9,8 +10,8 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { MediaDto } from '@gitroom/nestjs-libraries/dtos/media/media.dto';
 import { Type } from 'class-transformer';
+import { JSONSchema } from 'class-validator-jsonschema';
 
 export class RedditFlairDto {
   @IsString()
@@ -26,6 +27,9 @@ export class RedditSettingsDtoInner {
   @IsString()
   @MinLength(2)
   @IsDefined()
+  @JSONSchema({
+    description: 'Subreddit must start with /r',
+  })
   subreddit: string;
 
   @IsString()
@@ -34,8 +38,12 @@ export class RedditSettingsDtoInner {
   title: string;
 
   @IsString()
-  @MinLength(2)
+  @IsIn(['self', 'link', 'media'])
   @IsDefined()
+  @JSONSchema({
+    description:
+      "Must be one of self (text post), link (requires url), media (uploads the post's first attached image or mp4 video)",
+  })
   type: string;
 
   @IsUrl()
@@ -56,13 +64,8 @@ export class RedditSettingsDtoInner {
   @ValidateIf((e) => e.is_flair_required)
   @IsDefined()
   @ValidateNested()
+  @Type(() => RedditFlairDto)
   flair: RedditFlairDto;
-
-  @ValidateIf((e) => e.type === 'media')
-  @ValidateNested({ each: true })
-  @Type(() => MediaDto)
-  @ArrayMinSize(1)
-  media: MediaDto[];
 }
 
 export class RedditSettingsValueDto {

@@ -8,7 +8,7 @@ permissions:
 on:
   push:
     tags:
-      - 'v1.47.0-*'
+      - 'v2.26.1-*'
 
 jobs:
   build-container:
@@ -35,5 +35,6 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ghcr.io/torinasakura/postiz-app:${{ github.ref_name }}
+          build-args: NEXT_PUBLIC_VERSION=${{ github.ref_name }}
           provenance: false
           sbom: false

@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { capitalize, orderBy } from 'lodash';
 import clsx from 'clsx';
 import ImageWithFallback from '@gitroom/react/helpers/image.with.fallback';
-import Image from 'next/image';
+import SafeImage from '@gitroom/react/helpers/safe.image';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { Select } from '@gitroom/react/form/select';
 import { Button } from '@gitroom/react/form/button';
@@ -14,6 +14,7 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import { PlugsContext } from '@gitroom/frontend/components/plugs/plugs.context';
 import { Plug } from '@gitroom/frontend/components/plugs/plug';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+import { LoadingComponent } from '@gitroom/frontend/components/layout/loading';
 export const Plugs = () => {
   const fetch = useFetch();
   const router = useRouter();
@@ -31,9 +32,21 @@ export const Plugs = () => {
     load2,
     {
       fallbackData: [],
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      revalidateIfStale: false,
+      revalidateOnMount: true,
+      refreshWhenHidden: false,
+      refreshWhenOffline: false,
     }
   );
   const { data, isLoading } = useSWR('analytics-list', load, {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    revalidateIfStale: false,
+    revalidateOnMount: true,
+    refreshWhenHidden: false,
+    refreshWhenOffline: false,
     fallbackData: [],
   });
 
@@ -66,112 +79,114 @@ export const Plugs = () => {
       ...plug,
     };
   }, [currentIntegration, plugList]);
+
   if (isLoading || plugLoading) {
-    return null;
-  }
-  if (!sortedIntegrations.length && !isLoading) {
     return (
-      <div className="flex flex-col items-center mt-[100px] gap-[27px] text-center">
-        <div>
-          <img src="/peoplemarketplace.svg" />
-        </div>
-        <div className="text-[48px]">
-          {t(
-            'there_are_not_plugs_matching_your_channels',
-            'There are not plugs matching your channels'
-          )}
-          <br />
-          {t(
-            'you_have_to_add_x_or_linkedin_or_threads',
-            'You have to add: X or LinkedIn or Threads'
-          )}
-        </div>
-        <Button onClick={() => router.push('/launches')}>
-          {t(
-            'go_to_the_calendar_to_add_channels',
-            'Go to the calendar to add channels'
-          )}
-        </Button>
+      <div className="flex flex-col items-center justify-center">
+        <LoadingComponent />
       </div>
     );
   }
+
   return (
-    <div className="flex gap-[30px] flex-1">
-      <div className="p-[16px] bg-customColor48 overflow-hidden flex w-[220px]">
-        <div className="flex gap-[16px] flex-col overflow-hidden">
-          <div className="text-[20px] mb-[8px]">
-            {t('channels', 'Channels')}
+    <div className="flex flex-col gap-[20px]">
+      <div className="flex flex-col">
+        <h3 className="text-[20px]">{t('plugs', 'Plugs')}</h3>
+      </div>
+      {!sortedIntegrations.length ? (
+        <div className="bg-sixth border-fifth border rounded-[4px] p-[24px] flex flex-col gap-[16px] items-start">
+          <div className="text-customColor18">
+            {t(
+              'there_are_not_plugs_matching_your_channels',
+              'There are not plugs matching your channels'
+            )}
+            <br />
+            {t(
+              'you_have_to_add_x_linkedin_page_threads_or_bluesky',
+              'You have to add: X, LinkedIn Page, Threads or Bluesky'
+            )}
           </div>
-          {sortedIntegrations.map((integration, index) => (
-            <div
-              key={integration.id}
-              onClick={() => {
-                if (integration.refreshNeeded) {
-                  toaster.show(
-                    'Please refresh the integration from the calendar',
-                    'warning'
-                  );
-                  return;
-                }
-                setRefresh(true);
-                setTimeout(() => {
-                  setRefresh(false);
-                }, 10);
-                setCurrent(index);
-              }}
-              className={clsx(
-                'flex gap-[8px] items-center',
-                currentIntegration.id !== integration.id &&
-                  'opacity-20 hover:opacity-100 cursor-pointer'
-              )}
-            >
-              <div
-                className={clsx(
-                  'relative w-[34px] h-[34px] rounded-full flex justify-center items-center bg-fifth',
-                  integration.disabled && 'opacity-50'
-                )}
-              >
-                {(integration.inBetweenSteps || integration.refreshNeeded) && (
-                  <div className="absolute start-0 top-0 w-[39px] h-[46px] cursor-pointer">
-                    <div className="bg-red-500 w-[15px] h-[15px] rounded-full start-0 -top-[5px] absolute z-[200] text-[10px] flex justify-center items-center">
-                      !
-                    </div>
-                    <div className="bg-primary/60 w-[39px] h-[46px] start-0 top-0 absolute rounded-full z-[199]" />
-                  </div>
-                )}
-                <ImageWithFallback
-                  fallbackSrc={`/icons/platforms/${integration.identifier}.png`}
-                  src={integration.picture}
-                  className="rounded-full"
-                  alt={integration.identifier}
-                  width={32}
-                  height={32}
-                />
-                <Image
-                  src={`/icons/platforms/${integration.identifier}.png`}
-                  className="rounded-full absolute z-10 -bottom-[5px] -end-[5px] border border-fifth"
-                  alt={integration.identifier}
-                  width={20}
-                  height={20}
-                />
-              </div>
-              <div
-                className={clsx(
-                  'flex-1 whitespace-nowrap text-ellipsis overflow-hidden',
-                  integration.disabled && 'opacity-50'
-                )}
-              >
-                {integration.name}
-              </div>
-            </div>
-          ))}
+          <Button onClick={() => router.push('/launches')}>
+            {t(
+              'go_to_the_calendar_to_add_channels',
+              'Go to the calendar to add channels'
+            )}
+          </Button>
         </div>
-      </div>
-      <div className="flex-1 flex flex-col gap-[14px]">
-        <PlugsContext.Provider value={currentIntegrationPlug}>
-          <Plug />
-        </PlugsContext.Provider>
-      </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-[8px]">
+            {sortedIntegrations.map((integration, index) => (
+              <div
+                key={integration.id}
+                onClick={() => {
+                  if (integration.refreshNeeded) {
+                    toaster.show(
+                      'Please refresh the integration from the calendar',
+                      'warning'
+                    );
+                    return;
+                  }
+                  setRefresh(true);
+                  setTimeout(() => {
+                    setRefresh(false);
+                  }, 10);
+                  setCurrent(index);
+                }}
+                className={clsx(
+                  'flex gap-[8px] items-center px-[12px] py-[8px] rounded-[8px] hover:bg-boxHover cursor-pointer',
+                  currentIntegration.id === integration.id
+                    ? 'bg-boxHover'
+                    : 'opacity-40 hover:opacity-100'
+                )}
+              >
+                <div
+                  className={clsx(
+                    'relative rounded-full flex justify-center items-center',
+                    integration.disabled && 'opacity-50'
+                  )}
+                >
+                  {(integration.inBetweenSteps ||
+                    integration.refreshNeeded) && (
+                    <div className="absolute start-0 top-0 w-[36px] h-[36px] cursor-pointer">
+                      <div className="bg-red-500 w-[15px] h-[15px] rounded-full start-0 -top-[5px] absolute z-[200] text-[10px] flex justify-center items-center">
+                        !
+                      </div>
+                      <div className="bg-primary/60 w-[36px] h-[36px] start-0 top-0 absolute rounded-full z-[199]" />
+                    </div>
+                  )}
+                  <ImageWithFallback
+                    fallbackSrc={`/icons/platforms/${integration.identifier}.png`}
+                    src={integration.picture}
+                    className="rounded-[8px]"
+                    alt={integration.identifier}
+                    width={36}
+                    height={36}
+                  />
+                  <SafeImage
+                    src={`/icons/platforms/${integration.identifier}.png`}
+                    className="rounded-[8px] absolute z-10 bottom-[-5px] -end-[5px] border border-fifth"
+                    alt={integration.identifier}
+                    width={18.41}
+                    height={18.41}
+                  />
+                </div>
+                <div
+                  className={clsx(
+                    'max-w-[160px] whitespace-nowrap text-ellipsis overflow-hidden',
+                    integration.disabled && 'opacity-50'
+                  )}
+                >
+                  {integration.name}
+                </div>
+              </div>
+            ))}
+          </div>
+          <PlugsContext.Provider value={currentIntegrationPlug}>
+            <Plug />
+          </PlugsContext.Provider>
+        </>
+      )}
     </div>
   );
 };

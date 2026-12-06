@@ -1,19 +1,19 @@
-import Swal from 'sweetalert2';
 import i18next from '@gitroom/react/translation/i18next';
+import { areYouSure } from '@gitroom/frontend/components/layout/new-modal';
 
 export const deleteDialog = async (
   message: string,
   confirmButton?: string,
-  title?: string
+  title?: string,
+  cancelButton?: string,
+  destructive?: boolean
 ) => {
-  const fire = await Swal.fire({
+  return areYouSure({
     title: title || i18next.t('are_you_sure', 'Are you sure?'),
-    text: message,
-    icon: 'warning',
-    showCancelButton: true,
-    confirmButtonText:
+    description: message,
+    approveLabel:
       confirmButton || i18next.t('yes_delete_it', 'Yes, delete it!'),
-    cancelButtonText: i18next.t('no_cancel', 'No, cancel!'),
+    cancelLabel: cancelButton || i18next.t('no_cancel', 'No, cancel!'),
+    destructive,
   });
-  return fire.isConfirmed;
 };

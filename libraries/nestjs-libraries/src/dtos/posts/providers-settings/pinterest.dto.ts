@@ -3,21 +3,26 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
+  MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
+import { JSONSchema } from 'class-validator-jsonschema';
 
 export class PinterestSettingsDto {
   @IsString()
-  @IsOptional()
+  @ValidateIf((o) => !!o.title)
+  @MaxLength(100)
   title: string;
 
   @IsString()
-  @IsOptional()
+  @ValidateIf((o) => !!o.link)
   @IsUrl()
   link: string;
 
   @IsString()
-  @IsOptional()
+  @ValidateIf((o) => !!o.dominant_color)
   dominant_color: string;
 
   @IsDefined({
@@ -28,6 +33,14 @@ export class PinterestSettingsDto {
   })
   @MinLength(1, {
     message: 'Board is required',
+  })
+  @Matches(/^\d+$/, {
+    message:
+      'Board must be the numeric board id (use the boards list of the channel to find it), not the board name',
+  })
+  @JSONSchema({
+    description:
+      'The numeric id of the board (from the boards list of the channel), not the board name',
   })
   board: string;
 }

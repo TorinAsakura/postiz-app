@@ -3,6 +3,7 @@
 import { ReactNode, useCallback } from 'react';
 import { FetchWrapperComponent } from '@gitroom/helpers/utils/custom.fetch';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
+import { useDecisionModal } from '@gitroom/frontend/components/layout/new-modal';
 import { useReturnUrl } from '@gitroom/frontend/app/(app)/auth/return.url.component';
 import { useVariables } from '@gitroom/react/helpers/variable.context';
 export default function LayoutContext(params: { children: ReactNode }) {
@@ -24,11 +25,13 @@ export function setCookie(cname: string, cvalue: string, exdays: number) {
 function LayoutContextInner(params: { children: ReactNode }) {
   const returnUrl = useReturnUrl();
   const { backendUrl, isGeneral, isSecured } = useVariables();
+  const decision = useDecisionModal();
   const afterRequest = useCallback(
     async (url: string, options: RequestInit, response: Response) => {
       if (
         typeof window !== 'undefined' &&
-        window.location.href.includes('/p/')
+        (window.location.href.includes('/p/') ||
+          window.location.pathname.startsWith('/provider/'))
       ) {
         return true;
       }
@@ -73,11 +76,19 @@ function LayoutContextInner(params: { children: ReactNode }) {
           : '/analytics?onboarding=true';
         return true;
       }
+
       if (response?.headers?.get('reload')) {
+        // a stale org or impersonation was refused, the backend can't clear
+        // cookies set here
+        if (response.status === 403 && !isSecured) {
+          setCookie('showorg', '', -10);
+          setCookie('impersonate', '', -10);
+        }
         window.location.reload();
         return true;
       }
-      if (response.status === 401) {
+
+      if (response.status === 401 || response?.headers?.get('logout')) {
         if (!isSecured) {
           setCookie('auth', '', -10);
           setCookie('showorg', '', -10);
@@ -85,19 +96,40 @@ function LayoutContextInner(params: { children: ReactNode }) {
         }
         window.location.href = '/';
       }
-      if (response.status === 402) {
+      if (response.status === 406) {
         if (
           await deleteDialog(
-            (
-              await response.json()
-            ).message,
-            'Move to billing',
-            'Payment Required'
+            "This feature is not available during the trial. You can end the trial now: your plan's first payment is charged today instead of at the end of the trial. Only an admin or the super admin of the organization can end the trial and pay.",
+            'End trial and pay now',
+            'Trial',
+
           )
         ) {
-          window.open('/billing', '_blank');
+          window.open('/billing?finishTrial=true', '_blank');
+          return false;
         }
         return false;
+      }
+
+      if (response.status === 402) {
+        const { message, canManageBillingUi } = await response
+          .clone()
+          .json()
+          .catch(() => ({}));
+        if (canManageBillingUi === false) {
+          await decision.open({
+            title: 'Payment Required',
+            onlyApprove: true,
+            approveLabel: 'OK',
+            description: `${message} Please ask an admin of your organization.`,
+          });
+          return true;
+        }
+        if (await deleteDialog(message, 'Move to billing', 'Payment Required')) {
+          window.open('/billing', '_blank');
+          return false;
+        }
+        return true;
       }
       return true;
     },

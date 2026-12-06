@@ -3,18 +3,8 @@ import {
   Catch,
   ExceptionFilter,
   HttpException,
-  HttpStatus,
 } from '@nestjs/common';
-import {
-  AuthorizationActions,
-  Sections,
-} from '@gitroom/backend/services/auth/permissions/permissions.service';
-
-export class SubscriptionException extends HttpException {
-  constructor(message: { section: Sections; action: AuthorizationActions }) {
-    super(message, HttpStatus.PAYMENT_REQUIRED);
-  }
-}
+import { AuthorizationActions, Sections, SubscriptionException } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 
 @Catch(SubscriptionException)
 export class SubscriptionExceptionFilter implements ExceptionFilter {
@@ -26,11 +16,15 @@ export class SubscriptionExceptionFilter implements ExceptionFilter {
       exception.getResponse() as any;
 
     const message = getErrorMessage(error);
+    const role = ctx.getRequest()?.org?.users?.[0]?.role;
 
     response.status(status).json({
       statusCode: status,
       message,
       url: process.env.FRONTEND_URL + '/billing',
+      ...(role
+        ? { canManageBillingUi: role === 'SUPERADMIN' || role === 'ADMIN' }
+        : {}),
     });
   }
 }
@@ -54,6 +48,26 @@ const getErrorMessage = (error: {
       switch (error.action) {
         default:
           return 'You have reached the maximum number of webhooks for your subscription. Please upgrade your subscription to add more webhooks.';
+      }
+    case Sections.VIDEOS_PER_MONTH:
+      switch (error.action) {
+        default:
+          return 'You have reached the maximum number of generated videos for your subscription. Please upgrade your subscription to generate more videos.';
+      }
+    case Sections.ADMIN:
+      switch (error.action) {
+        default:
+          return 'Only an admin of this organization can do this.';
+      }
+    case Sections.CLIPPING_MINUTES:
+      switch (error.action) {
+        default:
+          return 'You have used all the clipping minutes of your subscription for this month. Please upgrade your subscription to clip more videos.';
+      }
+    case Sections.AUTOMATIONS:
+      switch (error.action) {
+        default:
+          return 'Automations are not included in your subscription. Please upgrade your subscription to use automations.';
       }
   }
 };

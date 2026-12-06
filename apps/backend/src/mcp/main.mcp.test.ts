@@ -64,9 +64,26 @@ describe('Postiz MCP authoring', () => {
             ],
           }),
         ],
-      })
+      }),
+      'MCP'
     );
     expect(ai.generateImage).not.toHaveBeenCalled();
+  });
+
+  it('keeps the existing calendar query window when listing a month', async () => {
+    const { mcp, posts } = setup();
+    await mcp.listPosts('org', {
+      year: 2026,
+      month: 12,
+      week: 49,
+      day: 1,
+      display: 'month',
+    });
+    expect(posts.getPosts).toHaveBeenCalledWith('org', {
+      startDate: new Date(2026, 11, 1, -2).toISOString(),
+      endDate: new Date(2027, 0, 1, 1, 59, 59, 999).toISOString(),
+      customer: undefined,
+    });
   });
 
   it('passes all selected channels in one native creation request', async () => {
@@ -145,7 +162,7 @@ describe('Postiz MCP authoring', () => {
     expect(posts.createPost).not.toHaveBeenCalled();
   });
 
-  it('updates the existing complete group while retaining IDs, settings, tags and media', async () => {
+  it('updates the existing group while retaining IDs, settings, delays, tags and media', async () => {
     const { mcp, posts } = setup();
     const image = [
       { id: 'media', path: 'https://media.example.test/approved.png' },
@@ -156,8 +173,8 @@ describe('Postiz MCP authoring', () => {
       integrationPicture: '',
       settings: { reply: false },
       posts: [
-        { id: 'root', image },
-        { id: 'child', image: [] },
+        { id: 'root', image, delay: 0 },
+        { id: 'child', image: [], delay: 10 },
       ],
     } as Awaited<ReturnType<PostsService['getPost']>>);
     await mcp.schedulePost('org', {
@@ -178,8 +195,8 @@ describe('Postiz MCP authoring', () => {
         integration: { id: 'channel-a' },
         settings: { reply: false },
         value: [
-          { id: 'root', content: 'Updated photo caption #Atlantis', image },
-          { id: 'child', content: 'Updated continuation #Hiring', image: [] },
+          { id: 'root', content: 'Updated photo caption #Atlantis', image, delay: 0 },
+          { id: 'child', content: 'Updated continuation #Hiring', image: [], delay: 10 },
         ],
       })
     );

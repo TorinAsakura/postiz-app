@@ -3,6 +3,10 @@ import { Empty } from '@gitroom/nestjs-libraries/short-linking/providers/empty';
 import { ShortLinking } from '@gitroom/nestjs-libraries/short-linking/short-linking.interface';
 import { Injectable } from '@nestjs/common';
 import { ShortIo } from './providers/short.io';
+import { Kutt } from './providers/kutt';
+import { LinkDrip } from './providers/linkdrip';
+import { uniq } from 'lodash';
+import striptags from 'striptags';
 
 const getProvider = (): ShortLinking => {
   if (process.env.DUB_TOKEN) {
@@ -11,6 +15,14 @@ const getProvider = (): ShortLinking => {
 
   if (process.env.SHORT_IO_SECRET_KEY) {
     return new ShortIo();
+  }
+
+  if (process.env.KUTT_API_KEY) {
+    return new Kutt();
+  }
+
+  if (process.env.LINK_DRIP_API_KEY) {
+    return new LinkDrip();
   }
 
   return new Empty();
@@ -26,7 +38,8 @@ export class ShortLinkService {
     }
 
     const mergeMessages = messages.join(' ');
-    const urlRegex = /https?:\/\/[^\s/$.?#].[^\s]*/g;
+    const urlRegex =
+      /(https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*))/gm;
     const urls = mergeMessages.match(urlRegex);
     if (!urls) {
       // No URLs found, return the original text
@@ -38,15 +51,23 @@ export class ShortLinkService {
     );
   }
 
-  async convertTextToShortLinks(id: string, messages: string[]) {
+  async convertTextToShortLinks(id: string, messagesList: string[]) {
     if (ShortLinkService.provider.shortLinkDomain === 'empty') {
-      return messages;
+      return messagesList;
     }
 
-    const urlRegex = /https?:\/\/[^\s/$.?#].[^\s]*/g;
+    const messages = messagesList.map((text) => {
+      return text
+        .replace(/&amp;/g, '&')
+        .replace(/&quest;/g, '?')
+        .replace(/&num;/g, '#');
+    });
+
+    const urlRegex =
+      /(https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*))/gm;
     return Promise.all(
       messages.map(async (text) => {
-        const urls = text.match(urlRegex);
+        const urls = uniq(text.match(urlRegex));
         if (!urls) {
           // No URLs found, return the original text
           return text;
@@ -58,8 +79,17 @@ export class ShortLinkService {
         await Promise.all(
           urls.map(async (url) => {
             if (url.indexOf(ShortLinkService.provider.shortLinkDomain) === -1) {
-              replacementMap[url] =
-                await ShortLinkService.provider.convertLinkToShortLink(id, url);
+              // a failed provider call keeps the original URL instead of "undefined"
+              try {
+                replacementMap[url] =
+                  (await ShortLinkService.provider.convertLinkToShortLink(
+                    id,
+                    url
+                  )) || url;
+              } catch (e) {
+                console.error('Short link failed:', e);
+                replacementMap[url] = url;
+              }
             } else {
               replacementMap[url] = url; // Keep the original URL if it matches the prefix
             }
@@ -119,7 +149,7 @@ export class ShortLinkService {
       )}/[^\\s]*`,
       'g'
     );
-    const urls = mergeMessages.match(regex);
+    const urls = striptags(mergeMessages).match(regex);
     if (!urls) {
       // No URLs found, return the original text
       return [];

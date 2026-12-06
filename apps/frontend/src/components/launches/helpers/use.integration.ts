@@ -3,7 +3,8 @@
 import { createContext, useContext } from 'react';
 import { Integrations } from '@gitroom/frontend/components/launches/calendar.context';
 import dayjs from 'dayjs';
-export const IntegrationContext = createContext<{
+import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
+export type IntegrationContextType = {
   date: dayjs.Dayjs;
   integration: Integrations | undefined;
   allIntegrations: Integrations[];
@@ -15,10 +16,11 @@ export const IntegrationContext = createContext<{
       id: string;
     }>;
   }>;
-}>({
+};
+export const IntegrationContext = createContext<IntegrationContextType>({
   integration: undefined,
   value: [],
-  date: dayjs(),
+  date: newDayjs(),
   allIntegrations: [],
 });
 export const useIntegration = () => useContext(IntegrationContext);

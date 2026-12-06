@@ -4,87 +4,144 @@ import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { FC, useCallback, useState } from 'react';
 import clsx from 'clsx';
+import { newDayjs } from '@gitroom/frontend/components/layout/set.timezone';
 import { useClickAway } from '@uidotdev/usehooks';
-import interClass from '@gitroom/react/helpers/inter.font';
-import ReactLoading from 'react-loading';
+import ReactLoading from '@gitroom/frontend/components/layout/loading';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+// notifications are plain text, the urls in them become short links
 function replaceLinks(text: string) {
   const urlRegex =
     /(\bhttps?:\/\/[-A-Z0-9+&@#/%?=~_|!:,.;]*[-A-Z0-9+&@#/%=~_|])/gi;
-  return text.replace(
-    urlRegex,
-    '<a class="cursor-pointer underline font-bold" target="_blank" href="$1">$1</a>'
-  );
+  return text.split(urlRegex).map((part, index) => {
+    if (index % 2 === 0) {
+      return part;
+    }
+    return (
+      <a
+        key={index}
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={part}
+        className="lbox inline-block max-w-full truncate align-bottom font-[500] underline decoration-newTextColor/30 underline-offset-[3px] hover:decoration-newTextColor"
+      >
+        {part.replace(/^https?:\/\/(www\.)?/i, '')}
+      </a>
+    );
+  });
 }
 export const ShowNotification: FC<{
   notification: {
     createdAt: string;
     content: string;
   };
-  lastReadNotification: string;
+  newNotification: boolean;
 }> = (props) => {
-  const { notification } = props;
-  const [newNotification] = useState(
-    new Date(notification.createdAt) > new Date(props.lastReadNotification)
-  );
+  const { notification, newNotification } = props;
+  const createdAt = newDayjs(notification.createdAt);
+  const isWithin24h = newDayjs().diff(createdAt, 'hour') < 24;
+  const fullDate = createdAt.format('MMM D, YYYY h:mm A');
   return (
-    <div
-      className={clsx(
-        `text-textColor px-[16px] py-[10px] border-b border-tableBorder last:border-b-0 transition-colors ${interClass} overflow-hidden text-ellipsis`,
-        newNotification && 'font-bold bg-seventh animate-newMessages'
+    <div className="flex gap-[12px] px-[16px] py-[14px] border-b border-newTableBorder last:border-b-0">
+      <div className="flex-1 min-w-0 flex flex-col gap-[4px]">
+        <div className="text-[14px] leading-[20px] break-words">
+          {replaceLinks(notification.content)}
+        </div>
+        <div
+          className="text-[12px] text-textItemBlur"
+          title={isWithin24h ? fullDate : undefined}
+        >
+          {isWithin24h ? createdAt.fromNow() : fullDate}
+        </div>
+      </div>
+      {newNotification && (
+        <div className="w-[8px] h-[8px] mt-[6px] rounded-full bg-[#FF3EA2] shrink-0" />
       )}
-      dangerouslySetInnerHTML={{
-        __html: replaceLinks(notification.content),
-      }}
-    />
+    </div>
+  );
+};
+// every call marks the notifications as read, so it only runs when the popup opens
+const useNotificationsList = () => {
+  const fetch = useFetch();
+  return useSWR(
+    'notifications',
+    async () => {
+      return await (await fetch('/notifications/list')).json();
+    },
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      dedupingInterval: 0,
+    }
   );
 };
 export const NotificationOpenComponent = () => {
-  const fetch = useFetch();
-  const loadNotifications = useCallback(async () => {
-    return await (await fetch('/notifications/list')).json();
-  }, []);
   const t = useT();
-
-  const { data, isLoading } = useSWR('notifications', loadNotifications);
+  const { data, isLoading, isValidating } = useNotificationsList();
+  const notifications: { createdAt: string; content: string }[] =
+    data?.notifications || [];
+  // reopening shows the cached list first, only the fresh one knows what is new
+  const isNew = (createdAt: string) =>
+    !isValidating &&
+    new Date(createdAt) > new Date(data?.lastReadNotifications);
+  const newCount = notifications.filter((p) => isNew(p.createdAt)).length;
   return (
     <div
       id="notification-popup"
-      className="opacity-0 animate-normalFadeDown mt-[10px] absolute w-[420px] min-h-[200px] top-[100%] end-0 bg-third text-textColor rounded-[16px] flex flex-col border border-tableBorder z-[20]"
+      className={clsx(
+        'opacity-0 animate-normalFadeDown mt-[10px] absolute w-[400px] top-[100%] end-0 bg-newBgColorInner text-newTextColor rounded-[12px] flex flex-col border border-newTableBorder shadow-menu overflow-hidden z-[600]',
+        // on phones it spans the top bar, the ! beats the end-0 of tailwindcss-rtl
+        'mobile:mt-0 mobile:w-auto mobile:start-[8px] mobile:!end-[8px]'
+      )}
     >
-      <div
-        className={`p-[16px] border-b border-tableBorder ${interClass} font-bold`}
-      >
-        {t('notifications', 'Notifications')}
-      </div>
-
-      <div className="flex flex-col">
-        {isLoading && (
-          <div className="flex-1 flex justify-center pt-12">
-            <ReactLoading type="spin" color="#fff" width={36} height={36} />
+      <div className="flex items-center gap-[8px] h-[56px] px-[16px] border-b border-newTableBorder">
+        <div className="flex-1 text-[16px] font-[600]">
+          {t('notifications', 'Notifications')}
+        </div>
+        {!!newCount && (
+          <div className="h-[20px] min-w-[20px] px-[6px] rounded-full bg-[#FF3EA2] text-white text-[12px] font-[600] flex items-center justify-center">
+            {newCount}
           </div>
         )}
-        {!isLoading && !data.notifications.length && (
-          <div className="text-center p-[16px] text-textColor flex-1 flex justify-center items-center mt-[20px]">
-            {t('no_notifications', 'No notifications')}
+      </div>
+
+      <div className="flex flex-col max-h-[440px] overflow-y-auto scrollbar scrollbar-thumb-newColColor scrollbar-track-newBgColorInner">
+        {isLoading && (
+          <div className="h-[160px] flex justify-center items-center">
+            <ReactLoading type="spin" width={32} height={32} />
+          </div>
+        )}
+        {!isLoading && !notifications.length && (
+          <div className="flex flex-col items-center justify-center gap-[12px] py-[40px] px-[16px] text-center">
+            <div className="w-[48px] h-[48px] rounded-full bg-[#612bd3]/10 flex items-center justify-center text-[#612bd3]">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+              </svg>
+            </div>
+            <div className="text-[15px] text-newTableText">
+              {t('no_notifications', 'No notifications')}
+            </div>
           </div>
         )}
         {!isLoading &&
-          data.notifications.map(
-            (
-              notification: {
-                createdAt: string;
-                content: string;
-              },
-              index: number
-            ) => (
-              <ShowNotification
-                notification={notification}
-                lastReadNotification={data.lastReadNotifications}
-                key={`notifications_${index}`}
-              />
-            )
-          )}
+          notifications.map((notification, index) => (
+            <ShowNotification
+              notification={notification}
+              newNotification={isNew(notification.createdAt)}
+              key={`notifications_${index}`}
+            />
+          ))}
       </div>
     </div>
   );
@@ -110,24 +167,38 @@ const NotificationComponent = () => {
   }, [show, data]);
   const ref = useClickAway<HTMLDivElement>(() => setShow(false));
   return (
-    <div className="relative cursor-pointer select-none" ref={ref}>
-      <div onClick={changeShow}>
-        {data && data.total > 0 && (
-          <div className="w-[13px] h-[13px] bg-red-500 rounded-full absolute -start-[2px] -top-[2px] text-[10px] text-center flex justify-center items-center">
-            {data.total}
-          </div>
-        )}
+    // on phones the popup spans the top bar instead of hanging off the bell
+    <div className="relative mobile:static" ref={ref}>
+      <div className="cursor-pointer select-none" onClick={changeShow}>
         <svg
           xmlns="http://www.w3.org/2000/svg"
           width="24"
           height="24"
           viewBox="0 0 24 24"
           fill="none"
+          className={clsx(
+            'hover:text-newTextColor',
+            show && 'text-newTextColor'
+          )}
         >
           <path
-            d="M20.7927 16.4944C20.2724 15.5981 19.4989 13.0622 19.4989 9.75C19.4989 7.76088 18.7087 5.85322 17.3022 4.4467C15.8957 3.04018 13.988 2.25 11.9989 2.25C10.0098 2.25 8.10214 3.04018 6.69561 4.4467C5.28909 5.85322 4.49891 7.76088 4.49891 9.75C4.49891 13.0631 3.72454 15.5981 3.20423 16.4944C3.07135 16.7222 3.00091 16.9811 3.00001 17.2449C2.9991 17.5086 3.06776 17.768 3.19907 17.9967C3.33037 18.2255 3.51968 18.4156 3.74789 18.5478C3.9761 18.6801 4.23515 18.7498 4.49891 18.75H8.32485C8.49789 19.5967 8.95806 20.3577 9.62754 20.9042C10.297 21.4507 11.1347 21.7492 11.9989 21.7492C12.8631 21.7492 13.7008 21.4507 14.3703 20.9042C15.0398 20.3577 15.4999 19.5967 15.673 18.75H19.4989C19.7626 18.7496 20.0215 18.6798 20.2496 18.5475C20.4777 18.4151 20.6669 18.225 20.7981 17.9963C20.9292 17.7676 20.9978 17.5083 20.9969 17.2446C20.9959 16.9809 20.9255 16.7222 20.7927 16.4944ZM11.9989 20.25C11.5337 20.2499 11.0801 20.1055 10.7003 19.8369C10.3205 19.5683 10.0333 19.1886 9.87829 18.75H14.1195C13.9645 19.1886 13.6773 19.5683 13.2975 19.8369C12.9178 20.1055 12.4641 20.2499 11.9989 20.25ZM4.49891 17.25C5.22079 16.0087 5.99891 13.1325 5.99891 9.75C5.99891 8.1587 6.63105 6.63258 7.75627 5.50736C8.88149 4.38214 10.4076 3.75 11.9989 3.75C13.5902 3.75 15.1163 4.38214 16.2416 5.50736C17.3668 6.63258 17.9989 8.1587 17.9989 9.75C17.9989 13.1297 18.7752 16.0059 19.4989 17.25H4.49891Z"
-            fill="currentColor"
+            d="M14 21H10M18 8C18 6.4087 17.3679 4.88258 16.2427 3.75736C15.1174 2.63214 13.5913 2 12 2C10.4087 2 8.8826 2.63214 7.75738 3.75736C6.63216 4.88258 6.00002 6.4087 6.00002 8C6.00002 11.0902 5.22049 13.206 4.34968 14.6054C3.61515 15.7859 3.24788 16.3761 3.26134 16.5408C3.27626 16.7231 3.31488 16.7926 3.46179 16.9016C3.59448 17 4.19261 17 5.38887 17H18.6112C19.8074 17 20.4056 17 20.5382 16.9016C20.6852 16.7926 20.7238 16.7231 20.7387 16.5408C20.7522 16.3761 20.3849 15.7859 19.6504 14.6054C18.7795 13.206 18 11.0902 18 8Z"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
+          {data && data.total > 0 && (
+            <circle
+              cx="17.0625"
+              cy="5"
+              r="4"
+              fill="#FF3EA2"
+              stroke="currentColor"
+              strokeWidth="2"
+              className="text-newBgColorInner"
+            />
+          )}
         </svg>
       </div>
       {show && <NotificationOpenComponent />}

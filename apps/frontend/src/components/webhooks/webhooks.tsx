@@ -1,10 +1,11 @@
-import React, { FC, Fragment, useCallback, useMemo, useState } from 'react';
+'use client';
+
+import React, { FC, Fragment, useCallback, useState } from 'react';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { Button } from '@gitroom/react/form/button';
-import { useModals } from '@mantine/modals';
-import { TopTitle } from '@gitroom/frontend/components/launches/helpers/top.title.component';
+import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { Input } from '@gitroom/react/form/input';
 import { FormProvider, useForm } from 'react-hook-form';
 import { array, object, string } from 'yup';
@@ -15,11 +16,13 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
+
 export const Webhooks: FC = () => {
   const fetch = useFetch();
   const user = useUser();
   const modal = useModals();
   const toaster = useToaster();
+  const t = useT();
   const list = useCallback(async () => {
     return (await fetch('/webhooks')).json();
   }, []);
@@ -27,15 +30,12 @@ export const Webhooks: FC = () => {
   const addWebhook = useCallback(
     (data?: any) => () => {
       modal.openModal({
-        title: '',
-        withCloseButton: false,
-        classNames: {
-          modal: 'bg-transparent text-textColor',
-        },
+        title: data ? t('update_webhook', 'Update webhook') : t('add_webhook', 'Add webhook'),
+        withCloseButton: true,
         children: <AddOrEditWebhook data={data} reload={mutate} />,
       });
     },
-    []
+    [t]
   );
   const deleteHook = useCallback(
     (data: any) => async () => {
@@ -52,13 +52,11 @@ export const Webhooks: FC = () => {
           method: 'DELETE',
         });
         mutate();
-        toaster.show('Webhook deleted successfully', 'success');
+        toaster.show(t('webhook_deleted_successfully', 'Webhook deleted successfully'), 'success');
       }
     },
     []
   );
-
-  const t = useT();
 
   return (
     <div className="flex flex-col">
@@ -119,13 +117,13 @@ const details = object().shape({
   url: string().url().required(),
   integrations: array(),
 });
-const options = [
+const getWebhookOptions = (t: (key: string, fallback: string) => string) => [
   {
-    label: 'All integrations',
+    label: t('all_integrations', 'All integrations'),
     value: 'all',
   },
   {
-    label: 'Specific integrations',
+    label: t('specific_integrations', 'Specific integrations'),
     value: 'specific',
   },
 ];
@@ -135,6 +133,8 @@ export const AddOrEditWebhook: FC<{
 }> = (props) => {
   const { data, reload } = props;
   const fetch = useFetch();
+  const t = useT();
+  const options = getWebhookOptions(t);
   const [allIntegrations, setAllIntegrations] = useState(
     (data?.integrations?.length || 0) > 0 ? options[1] : options[0]
   );
@@ -164,7 +164,14 @@ export const AddOrEditWebhook: FC<{
     },
     []
   );
-  const { data: dataList, isLoading } = useSWR('integrations', integration);
+  const { data: dataList, isLoading } = useSWR('integrations', integration, {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    revalidateIfStale: false,
+    revalidateOnMount: true,
+    refreshWhenHidden: false,
+    refreshWhenOffline: false,
+  });
   const callBack = useCallback(
     async (values: any) => {
       await fetch('/webhooks', {
@@ -180,8 +187,8 @@ export const AddOrEditWebhook: FC<{
       });
       toast.show(
         data?.id
-          ? 'Webhook updated successfully'
-          : 'Webhook added successfully',
+          ? t('webhook_updated_successfully', 'Webhook updated successfully')
+          : t('webhook_added_successfully', 'Webhook added successfully'),
         'success'
       );
       modal.closeAll();
@@ -191,12 +198,12 @@ export const AddOrEditWebhook: FC<{
   );
   const sendTest = useCallback(async () => {
     const url = form.getValues('url');
-    toast.show('Webhook send', 'success');
+    toast.show(t('webhook_sent', 'Webhook send'), 'success');
     try {
       await fetch(`/webhooks/send?url=${encodeURIComponent(url)}`, {
         method: 'POST',
         headers: {
-          contentType: 'application/json',
+          'Content-Type': 'application/json',
         },
         body: JSON.stringify([
           {
@@ -234,34 +241,10 @@ export const AddOrEditWebhook: FC<{
     }
   }, []);
 
-  const t = useT();
-
   return (
     <FormProvider {...form}>
       <form onSubmit={form.handleSubmit(callBack)}>
-        <div className="relative flex gap-[20px] flex-col flex-1 rounded-[4px] border border-customColor6 bg-sixth p-[16px] pt-0 w-[500px]">
-          <TopTitle title={data ? 'Edit webhook' : 'Add webhook'} />
-          <button
-            className="outline-none absolute end-[20px] top-[15px] mantine-UnstyledButton-root mantine-ActionIcon-root hover:bg-tableBorder cursor-pointer mantine-Modal-close mantine-1dcetaa"
-            type="button"
-            onClick={modal.closeAll}
-          >
-            <svg
-              viewBox="0 0 15 15"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-            >
-              <path
-                d="M11.7816 4.03157C12.0062 3.80702 12.0062 3.44295 11.7816 3.2184C11.5571 2.99385 11.193 2.99385 10.9685 3.2184L7.50005 6.68682L4.03164 3.2184C3.80708 2.99385 3.44301 2.99385 3.21846 3.2184C2.99391 3.44295 2.99391 3.80702 3.21846 4.03157L6.68688 7.49999L3.21846 10.9684C2.99391 11.193 2.99391 11.557 3.21846 11.7816C3.44301 12.0061 3.80708 12.0061 4.03164 11.7816L7.50005 8.31316L10.9685 11.7816C11.193 12.0061 11.5571 12.0061 11.7816 11.7816C12.0062 11.557 12.0062 11.193 11.7816 10.9684L8.31322 7.49999L11.7816 4.03157Z"
-                fill="currentColor"
-                fillRule="evenodd"
-                clipRule="evenodd"
-              ></path>
-            </svg>
-          </button>
-
+        <div className="relative flex gap-[20px] flex-col flex-1 rounded-[4px] pt-0">
           <div>
             <Input
               label="Name"

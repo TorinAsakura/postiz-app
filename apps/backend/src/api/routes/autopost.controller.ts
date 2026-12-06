@@ -12,14 +12,10 @@ import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.reque
 import { Organization } from '@prisma/client';
 import { ApiTags } from '@nestjs/swagger';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
-import {
-  AuthorizationActions,
-  Sections,
-} from '@gitroom/backend/services/auth/permissions/permissions.service';
 import { AutopostService } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.service';
 import { AutopostDto } from '@gitroom/nestjs-libraries/dtos/autopost/autopost.dto';
-import { XMLParser, XMLBuilder, XMLValidator } from 'fast-xml-parser';
-import dayjs from 'dayjs';
+import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import { OnlyURL } from '@gitroom/nestjs-libraries/dtos/webhooks/webhooks.dto';
 
 @ApiTags('Autopost')
 @Controller('/autopost')
@@ -67,7 +63,7 @@ export class AutopostController {
   }
 
   @Post('/send')
-  async sendWebhook(@Query('url') url: string) {
-    return this._autopostsService.loadXML(url);
+  async sendWebhook(@Query() query: OnlyURL) {
+    return this._autopostsService.loadXML(query.url);
   }
 }

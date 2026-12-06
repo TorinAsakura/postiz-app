@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 import {
   Body,
   Controller,
@@ -7,36 +8,37 @@ import {
   Post,
   Put,
   Query,
-  UseFilters,
 } from '@nestjs/common';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
-import { ConnectIntegrationDto } from '@gitroom/nestjs-libraries/dtos/integrations/connect.integration.dto';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
 import { Organization, User } from '@prisma/client';
-import { ApiKeyDto } from '@gitroom/nestjs-libraries/dtos/integrations/api.key.dto';
 import { IntegrationFunctionDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.function.dto';
-import {
-  AuthorizationActions,
-  Sections,
-} from '@gitroom/backend/services/auth/permissions/permissions.service';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import { pricing } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/pricing';
 import { ApiTags } from '@nestjs/swagger';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
-import { NotEnoughScopesFilter } from '@gitroom/nestjs-libraries/integrations/integration.missing.scopes';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import { IntegrationTimeDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.time.dto';
-import { AuthService } from '@gitroom/helpers/auth/auth.service';
-import { AuthTokenDetails } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import { IntegrationNameDto } from '@gitroom/nestjs-libraries/dtos/integrations/integration.name.dto';
+import { CustomerNameDto } from '@gitroom/nestjs-libraries/dtos/integrations/customer.name.dto';
 import { PlugDto } from '@gitroom/nestjs-libraries/dtos/plugs/plug.dto';
 import {
-  NotEnoughScopes,
+  Disconnect,
   RefreshToken,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
+
 import { timer } from '@gitroom/helpers/utils/timer';
 import { TelegramProvider } from '@gitroom/nestjs-libraries/integrations/social/telegram.provider';
+import { MoltbookProvider } from '@gitroom/nestjs-libraries/integrations/social/moltbook.provider';
+import {
+  AuthorizationActions,
+  Sections,
+} from '@gitroom/backend/services/auth/permissions/permission.exception.class';
+import { uniqBy } from 'lodash';
+import { RefreshIntegrationService } from '@gitroom/nestjs-libraries/integrations/refresh.integration.service';
+import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
 
 @ApiTags('Integrations')
 @Controller('/integrations')
@@ -44,11 +46,19 @@ export class IntegrationsController {
   constructor(
     private _integrationManager: IntegrationManager,
     private _integrationService: IntegrationService,
-    private _postService: PostsService
+    private _postService: PostsService,
+    private _refreshIntegrationService: RefreshIntegrationService,
+    private _automationService: AutomationService
   ) {}
-  @Get('/')
-  getIntegration() {
-    return this._integrationManager.getAllIntegrations();
+
+  @Post('/provider/:id/connect')
+  @CheckPolicies([AuthorizationActions.Create, Sections.CHANNEL])
+  async saveProviderPage(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: any
+  ) {
+    return this._integrationService.saveProviderPage(org.id, id, body);
   }
 
   @Get('/:identifier/internal-plugs')
@@ -59,6 +69,15 @@ export class IntegrationsController {
   @Get('/customers')
   getCustomers(@GetOrgFromRequest() org: Organization) {
     return this._integrationService.customers(org.id);
+  }
+
+  @Put('/customers/:id')
+  async updateCustomerName(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: CustomerNameDto
+  ) {
+    return this._integrationService.updateCustomerName(org.id, id, body.name);
   }
 
   @Put('/:id/group')
@@ -83,26 +102,46 @@ export class IntegrationsController {
     return this._integrationService.updateOnCustomerName(org.id, id, body.name);
   }
 
+  @Put('/:id/custom-name')
+  async updateCustomName(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: IntegrationNameDto
+  ) {
+    return this._integrationService.updateCustomName(org.id, id, body.name);
+  }
+
   @Get('/list')
   async getIntegrationList(@GetOrgFromRequest() org: Organization) {
+    const list = await this._integrationService.getIntegrationsList(org.id);
+
+    // the permissions of channels connected before they were saved, read in
+    // the background: the next load has them
+    this._integrationService.fillMissingScopes(org.id, list).catch(() => {});
+
     return {
       integrations: await Promise.all(
-        (
-          await this._integrationService.getIntegrationsList(org.id)
-        ).map(async (p) => {
+        list.map(async (p) => {
           const findIntegration = this._integrationManager.getSocialIntegration(
             p.providerIdentifier
           );
           return {
-            name: p.name,
+            name: p.customName || p.name,
+            originalName: p.name,
             id: p.id,
             internalId: p.internalId,
             disabled: p.disabled,
+            editor: findIntegration.editor,
+            stripLinks: !!findIntegration?.stripLinks?.(),
             picture: p.picture || '/no-picture.jpg',
             identifier: p.providerIdentifier,
-            inBetweenSteps: p.inBetweenSteps,
+            inBetweenSteps: this._integrationService.needsPageSelection(
+              p,
+              findIntegration
+            ),
             refreshNeeded: p.refreshNeeded,
             isCustomFields: !!findIntegration.customFields,
+            isChromeExtension: !!findIntegration.isChromeExtension,
             ...(findIntegration.customFields
               ? { customFields: await findIntegration.customFields() }
               : {}),
@@ -111,8 +150,11 @@ export class IntegrationsController {
             time: JSON.parse(p.postingTimes),
             changeProfilePicture: !!findIntegration?.changeProfilePicture,
             changeNickName: !!findIntegration?.changeNickname,
+            analyticsDays: findIntegration?.analyticsDays?.() || [],
             customer: p.customer,
             additionalSettings: p.additionalSettings || '[]',
+            // the automation actions this channel's permissions allow
+            automations: this._automationService.channelActions(p),
           };
         })
       ),
@@ -191,7 +233,10 @@ export class IntegrationsController {
   async getIntegrationUrl(
     @Param('integration') integration: string,
     @Query('refresh') refresh: string,
-    @Query('externalUrl') externalUrl: string
+    @Query('externalUrl') externalUrl: string,
+    @Query('redirectUrl') redirectUrl: string,
+    @Query('onboarding') onboarding: string,
+    @GetOrgFromRequest() org: Organization
   ) {
     if (
       !this._integrationManager
@@ -201,8 +246,16 @@ export class IntegrationsController {
       throw new Error('Integration not allowed');
     }
 
-    const integrationProvider =
-      this._integrationManager.getSocialIntegration(integration);
+    // A provider migrated via MIGRATE_PROVIDERS reconnects through its target
+    // provider's OAuth: the callback lands on the target and the channel is
+    // migrated in place (see migrateIntegration).
+    const migrateTo = refresh
+      ? this._integrationManager.getMigrationTarget(integration)
+      : undefined;
+
+    const integrationProvider = this._integrationManager.getSocialIntegration(
+      migrateTo || integration
+    );
 
     if (integrationProvider.externalUrl && !externalUrl) {
       throw new Error('Missing external url');
@@ -220,15 +273,24 @@ export class IntegrationsController {
         await integrationProvider.generateAuthUrl(getExternalUrl);
 
       if (refresh) {
-        await ioRedis.set(`refresh:${state}`, refresh, 'EX', 300);
+        await ioRedis.set(`refresh:${state}`, refresh, 'EX', 3600);
       }
 
-      await ioRedis.set(`login:${state}`, codeVerifier, 'EX', 300);
+      if (onboarding === 'true') {
+        await ioRedis.set(`onboarding:${state}`, 'true', 'EX', 3600);
+      }
+
+      if (redirectUrl) {
+        await ioRedis.set(`redirect:${state}`, redirectUrl, 'EX', 3600);
+      }
+
+      await ioRedis.set(`organization:${state}`, org.id, 'EX', 3600);
+      await ioRedis.set(`login:${state}`, codeVerifier, 'EX', 3600);
       await ioRedis.set(
         `external:${state}`,
         JSON.stringify(getExternalUrl),
         'EX',
-        300
+        3600
       );
 
       return { url };
@@ -245,8 +307,9 @@ export class IntegrationsController {
   ) {
     return this._integrationService.setTimes(org.id, id, body);
   }
-  @Post('/function')
-  async functionIntegration(
+
+  @Post('/mentions')
+  async mentions(
     @GetOrgFromRequest() org: Organization,
     @Body() body: IntegrationFunctionDto
   ) {
@@ -258,266 +321,148 @@ export class IntegrationsController {
       throw new Error('Invalid integration');
     }
 
-    if (getIntegration.type === 'social') {
-      const integrationProvider = this._integrationManager.getSocialIntegration(
-        getIntegration.providerIdentifier
+    let newList: any[] | { none: true } = [];
+    try {
+      newList =
+        (await this.functionIntegration(org, { ...body, name: 'mention' })) ||
+        [];
+    } catch (err) {
+      console.log(err);
+    }
+
+    if (!Array.isArray(newList) && newList?.none) {
+      return newList;
+    }
+
+    const list = await this._integrationService.getMentions(
+      getIntegration.providerIdentifier,
+      body?.data?.query
+    );
+
+    if (Array.isArray(newList) && newList.length) {
+      await this._integrationService.insertMentions(
+        getIntegration.providerIdentifier,
+        newList
+          .map((p: any) => ({
+            name: p.label || '',
+            username: p.id || '',
+            image: p.image || '',
+            doNotCache: p.doNotCache || false,
+          }))
+          .filter((f: any) => f.name && !f.doNotCache)
       );
-      if (!integrationProvider) {
-        throw new Error('Invalid provider');
+    }
+
+    return uniqBy(
+      [
+        ...list.map((p) => ({
+          id: p.username,
+          image: p.image,
+          label: p.name,
+        })),
+        ...(newList as any[]),
+      ],
+      (p) => p.id
+    ).filter((f) => f.label && f.id);
+  }
+
+  @Post('/function')
+  async functionIntegration(
+    @GetOrgFromRequest() org: Organization,
+    @Body() body: IntegrationFunctionDto
+  ): Promise<any> {
+    const getIntegration = await this._integrationService.getIntegrationById(
+      org.id,
+      body.id
+    );
+    if (!getIntegration) {
+      throw new Error('Invalid integration');
+    }
+
+    const integrationProvider = this._integrationManager.getSocialIntegration(
+      getIntegration.providerIdentifier
+    );
+    if (!integrationProvider) {
+      throw new Error('Invalid provider');
+    }
+
+    // Only for a channel that still has to select its page: other channels
+    // post fine past the stored expiration, a failed refresh would flag them.
+    if (
+      this._integrationService.needsPageSelection(
+        getIntegration,
+        integrationProvider
+      ) &&
+      dayjs(getIntegration.tokenExpiration).isBefore(dayjs())
+    ) {
+      const data = await this._refreshIntegrationService.refresh(
+        getIntegration
+      );
+
+      if (!data) {
+        return false;
       }
 
-      if (integrationProvider[body.name]) {
-        try {
-          const load = await integrationProvider[body.name](
-            getIntegration.token,
-            body.data,
-            getIntegration.internalId,
+      getIntegration.token = data.accessToken;
+      getIntegration.refreshToken = data.refreshToken;
+
+      if (integrationProvider.refreshWait) {
+        await timer(10000);
+      }
+    }
+
+    if (
+      this._integrationManager.isDashboardCallable(
+        integrationProvider,
+        body.name
+      )
+    ) {
+      try {
+        // @ts-ignore
+        const load = await integrationProvider[body.name](
+          getIntegration.token,
+          body.data,
+          getIntegration.internalId,
+          getIntegration
+        );
+
+        return load;
+      } catch (err) {
+        // The platform will keep rejecting this channel until the user
+        // re-connects it: mark it as needing a refresh instead of retrying.
+        if (err instanceof Disconnect) {
+          await this._integrationService.disconnectChannel(
+            org.id,
+            getIntegration
+          );
+          return false;
+        }
+
+        if (err instanceof RefreshToken) {
+          const data = await this._refreshIntegrationService.refresh(
             getIntegration
           );
 
-          return load;
-        } catch (err) {
-          if (err instanceof RefreshToken) {
-            const { accessToken, refreshToken, expiresIn, additionalSettings } =
-              await integrationProvider.refreshToken(
-                getIntegration.refreshToken
-              );
+          if (!data) {
+            return;
+          }
 
-            if (accessToken) {
-              await this._integrationService.createOrUpdateIntegration(
-                additionalSettings,
-                !!integrationProvider.oneTimeToken,
-                getIntegration.organizationId,
-                getIntegration.name,
-                getIntegration.picture!,
-                'social',
-                getIntegration.internalId,
-                getIntegration.providerIdentifier,
-                accessToken,
-                refreshToken,
-                expiresIn
-              );
+          const { accessToken } = data;
 
-              getIntegration.token = accessToken;
-
-              if (integrationProvider.refreshWait) {
-                await timer(10000);
-              }
-              return this.functionIntegration(org, body);
-            } else {
-              await this._integrationService.disconnectChannel(
-                org.id,
-                getIntegration
-              );
-              return false;
+          if (accessToken) {
+            if (integrationProvider.refreshWait) {
+              await timer(10000);
             }
+            return this.functionIntegration(org, body);
           }
 
           return false;
         }
-      }
-      throw new Error('Function not found');
-    }
 
-    if (getIntegration.type === 'article') {
-      const integrationProvider =
-        this._integrationManager.getArticlesIntegration(
-          getIntegration.providerIdentifier
-        );
-      if (!integrationProvider) {
-        throw new Error('Invalid provider');
-      }
-
-      if (integrationProvider[body.name]) {
-        return integrationProvider[body.name](
-          getIntegration.token,
-          body.data,
-          getIntegration.internalId
-        );
-      }
-      throw new Error('Function not found');
-    }
-  }
-
-  @Post('/article/:integration/connect')
-  @CheckPolicies([AuthorizationActions.Create, Sections.CHANNEL])
-  async connectArticle(
-    @GetOrgFromRequest() org: Organization,
-    @Param('integration') integration: string,
-    @Body() api: ApiKeyDto
-  ) {
-    if (
-      !this._integrationManager
-        .getAllowedArticlesIntegrations()
-        .includes(integration)
-    ) {
-      throw new Error('Integration not allowed');
-    }
-
-    if (!api) {
-      throw new Error('Missing api');
-    }
-
-    const integrationProvider =
-      this._integrationManager.getArticlesIntegration(integration);
-    const { id, name, token, picture, username } =
-      await integrationProvider.authenticate(api.api);
-
-    if (!id) {
-      throw new Error('Invalid api key');
-    }
-
-    return this._integrationService.createOrUpdateIntegration(
-      undefined,
-      true,
-      org.id,
-      name,
-      picture,
-      'article',
-      String(id),
-      integration,
-      token,
-      '',
-      undefined,
-      username,
-      false
-    );
-  }
-
-  @Post('/social/:integration/connect')
-  @CheckPolicies([AuthorizationActions.Create, Sections.CHANNEL])
-  @UseFilters(new NotEnoughScopesFilter())
-  async connectSocialMedia(
-    @GetOrgFromRequest() org: Organization,
-    @Param('integration') integration: string,
-    @Body() body: ConnectIntegrationDto
-  ) {
-    if (
-      !this._integrationManager
-        .getAllowedSocialsIntegrations()
-        .includes(integration)
-    ) {
-      throw new Error('Integration not allowed');
-    }
-
-    const integrationProvider =
-      this._integrationManager.getSocialIntegration(integration);
-
-    const getCodeVerifier = integrationProvider.customFields
-      ? 'none'
-      : await ioRedis.get(`login:${body.state}`);
-    if (!getCodeVerifier) {
-      throw new Error('Invalid state');
-    }
-
-    if (!integrationProvider.customFields) {
-      await ioRedis.del(`login:${body.state}`);
-    }
-
-    const details = integrationProvider.externalUrl
-      ? await ioRedis.get(`external:${body.state}`)
-      : undefined;
-
-    if (details) {
-      await ioRedis.del(`external:${body.state}`);
-    }
-
-    const refresh = await ioRedis.get(`refresh:${body.state}`);
-    if (refresh) {
-      await ioRedis.del(`refresh:${body.state}`);
-    }
-
-    const {
-      error,
-      accessToken,
-      expiresIn,
-      refreshToken,
-      id,
-      name,
-      picture,
-      username,
-      additionalSettings,
-      // eslint-disable-next-line no-async-promise-executor
-    } = await new Promise<AuthTokenDetails>(async (res) => {
-      const auth = await integrationProvider.authenticate(
-        {
-          code: body.code,
-          codeVerifier: getCodeVerifier,
-          refresh: body.refresh,
-        },
-        details ? JSON.parse(details) : undefined
-      );
-
-      if (typeof auth === 'string') {
-        return res({
-          error: auth,
-          accessToken: '',
-          id: '',
-          name: '',
-          picture: '',
-          username: '',
-          additionalSettings: [],
-        });
-      }
-
-      if (refresh && integrationProvider.reConnect) {
-        const newAuth = await integrationProvider.reConnect(
-          auth.id,
-          refresh,
-          auth.accessToken
-        );
-        return res(newAuth);
-      }
-
-      return res(auth);
-    });
-
-    if (error) {
-      throw new NotEnoughScopes(error);
-    }
-
-    if (!id) {
-      throw new NotEnoughScopes('Invalid API key');
-    }
-
-    if (refresh && String(id) !== String(refresh)) {
-      throw new NotEnoughScopes(
-        'Please refresh the channel that needs to be refreshed'
-      );
-    }
-
-    let validName = name;
-    if (!validName) {
-      if (username) {
-        validName = username.split('.')[0] ?? username;
-      } else {
-        validName = `Channel_${String(id).slice(0, 8)}`;
+        return false;
       }
     }
-    return this._integrationService.createOrUpdateIntegration(
-      additionalSettings,
-      !!integrationProvider.oneTimeToken,
-      org.id,
-      validName.trim(),
-      picture,
-      'social',
-      String(id),
-      integration,
-      accessToken,
-      refreshToken,
-      expiresIn,
-      username,
-      refresh ? false : integrationProvider.isBetweenSteps,
-      body.refresh,
-      +body.timezone,
-      details
-        ? AuthService.fixedEncryption(details)
-        : integrationProvider.customFields
-        ? AuthService.fixedEncryption(
-            Buffer.from(body.code, 'base64').toString()
-          )
-        : undefined
-    );
+    throw new Error('Function not found');
   }
 
   @Post('/disable')
@@ -526,33 +471,6 @@ export class IntegrationsController {
     @Body('id') id: string
   ) {
     return this._integrationService.disableChannel(org.id, id);
-  }
-
-  @Post('/instagram/:id')
-  async saveInstagram(
-    @Param('id') id: string,
-    @Body() body: { pageId: string; id: string },
-    @GetOrgFromRequest() org: Organization
-  ) {
-    return this._integrationService.saveInstagram(org.id, id, body);
-  }
-
-  @Post('/facebook/:id')
-  async saveFacebook(
-    @Param('id') id: string,
-    @Body() body: { page: string },
-    @GetOrgFromRequest() org: Organization
-  ) {
-    return this._integrationService.saveFacebook(org.id, id, body.page);
-  }
-
-  @Post('/linkedin-page/:id')
-  async saveLinkedin(
-    @Param('id') id: string,
-    @Body() body: { page: string },
-    @GetOrgFromRequest() org: Organization
-  ) {
-    return this._integrationService.saveLinkedin(org.id, id, body.page);
   }
 
   @Post('/enable')
@@ -579,7 +497,7 @@ export class IntegrationsController {
     );
     if (isTherePosts.length) {
       for (const post of isTherePosts) {
-        await this._postService.deletePost(org.id, post.group);
+        this._postService.deletePost(org.id, post.group).catch((err) => {});
       }
     }
 
@@ -620,5 +538,31 @@ export class IntegrationsController {
   @Get('/telegram/updates')
   async getUpdates(@Query() query: { word: string; id?: number }) {
     return new TelegramProvider().getBotId(query);
+  }
+
+  @Post('/moltbook/register')
+  async moltbookRegister(@Body() body: { name: string; description: string }) {
+    try {
+      const provider = new MoltbookProvider();
+      const result = await provider.registerAgent(body.name, body.description);
+      return {
+        apiKey: result.api_key,
+        claimUrl: result.claim_url,
+        verificationCode: result.verification_code,
+      };
+    } catch (err: any) {
+      return { error: err.message || 'Registration failed' };
+    }
+  }
+
+  @Get('/moltbook/status')
+  async moltbookStatus(@Query('apiKey') apiKey: string) {
+    try {
+      const provider = new MoltbookProvider();
+      const result = await provider.checkAgentStatus(apiKey);
+      return { claimed: result?.status === 'claimed' };
+    } catch (err) {
+      return { claimed: false };
+    }
   }
 }

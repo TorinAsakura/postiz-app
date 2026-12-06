@@ -6,25 +6,7 @@ import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/po
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import dayjs from 'dayjs';
 import { WebhooksService } from '@gitroom/nestjs-libraries/database/prisma/webhooks/webhooks.service';
-
-export enum Sections {
-  CHANNEL = 'channel',
-  POSTS_PER_MONTH = 'posts_per_month',
-  TEAM_MEMBERS = 'team_members',
-  COMMUNITY_FEATURES = 'community_features',
-  FEATURED_BY_GITROOM = 'featured_by_gitroom',
-  AI = 'ai',
-  IMPORT_FROM_CHANNELS = 'import_from_channels',
-  ADMIN = 'admin',
-  WEBHOOKS = 'webhooks',
-}
-
-export enum AuthorizationActions {
-  Create = 'create',
-  Read = 'read',
-  Update = 'update',
-  Delete = 'delete',
-}
+import { AuthorizationActions, Sections } from './permission.exception.class';
 
 export type AppAbility = Ability<[AuthorizationActions, Sections]>;
 
@@ -58,7 +40,8 @@ export class PermissionsService {
     orgId: string,
     created_at: Date,
     permission: 'USER' | 'ADMIN' | 'SUPERADMIN',
-    requestedPermission: Array<[AuthorizationActions, Sections]>
+    requestedPermission: Array<[AuthorizationActions, Sections]>,
+    refreshChannelId?: string
   ) {
     const { can, build } = new AbilityBuilder<
       Ability<[AuthorizationActions, Sections]>
@@ -83,6 +66,20 @@ export class PermissionsService {
     for (const [action, section] of requestedPermission) {
       // check for the amount of channels
       if (section === Sections.CHANNEL) {
+        // Refreshing an existing channel doesn't add a new one, so skip the limit check
+        // but only if the channel actually belongs to this org
+        if (refreshChannelId) {
+          const existingIntegration =
+            await this._integrationService.getIntegrationByInternalId(
+              orgId,
+              refreshChannelId
+            );
+          if (existingIntegration) {
+            can(action, section);
+            continue;
+          }
+        }
+
         const totalChannels = (
           await this._integrationService.getIntegrationsList(orgId)
         ).filter((f) => !f.refreshNeeded).length;

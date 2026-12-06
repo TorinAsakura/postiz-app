@@ -1,7 +1,7 @@
-import { FC, useCallback, useEffect, useState } from 'react';
+import { FC, Fragment, useCallback, useEffect, useState } from 'react';
 import dayjs from 'dayjs';
 import { TopTitle } from '@gitroom/frontend/components/launches/helpers/top.title.component';
-import { useModals } from '@mantine/modals';
+import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { Textarea } from '@gitroom/react/form/textarea';
 import { Button } from '@gitroom/react/form/button';
 import clsx from 'clsx';
@@ -9,7 +9,6 @@ import { useUser } from '@gitroom/frontend/components/layout/user.context';
 import { Input } from '@gitroom/react/form/input';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
-import interClass from '@gitroom/react/helpers/inter.font';
 export const CommentBox: FC<{
   value?: string;
   type: 'textarea' | 'input';
@@ -292,9 +291,8 @@ export const CommentComponent: FC<{
 
       <div>
         {commentsList.map((comment, index) => (
-          <>
+          <Fragment key={`comment_${index}_${comment.content}`}>
             <div
-              key={`comment_${index}_${comment.content}`}
               className={clsx(
                 `flex relative flex-col`,
                 comment?.childrenComment?.length && 'gap-[10px]'
@@ -303,7 +301,7 @@ export const CommentComponent: FC<{
               <div className="flex gap-[8px]">
                 <div className="w-[40px] flex flex-col items-center">
                   <div
-                    className={`rounded-full relative z-[2] text-blue-500 font-bold ${interClass} flex justify-center items-center w-[40px] h-[40px] bg-white border-tableBorder border`}
+                    className={`rounded-full relative z-[2] text-blue-500 font-bold flex justify-center items-center w-[40px] h-[40px] bg-white border-tableBorder border`}
                   >
                     {comment.user.email[0].toUpperCase()}
                   </div>
@@ -331,7 +329,7 @@ export const CommentComponent: FC<{
                   >
                     <div className="w-[40px] flex flex-col items-center">
                       <div
-                        className={`rounded-full relative z-[2] text-blue-500 font-bold ${interClass} flex justify-center items-center w-[40px] h-[40px] bg-white border-tableBorder border`}
+                        className={`rounded-full relative z-[2] text-blue-500 font-bold flex justify-center items-center w-[40px] h-[40px] bg-white border-tableBorder border`}
                       >
                         {childComment.user.email[0].toUpperCase()}
                       </div>
@@ -366,7 +364,7 @@ export const CommentComponent: FC<{
                 />
               </div>
             </div>
-          </>
+          </Fragment>
         ))}
         <CommentBox type="textarea" onChange={addComment} />
       </div>

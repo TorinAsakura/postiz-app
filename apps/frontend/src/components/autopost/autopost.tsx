@@ -1,9 +1,10 @@
+'use client';
+
 import React, { FC, Fragment, useCallback, useMemo, useState } from 'react';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
 import { Button } from '@gitroom/react/form/button';
-import { useModals } from '@mantine/modals';
-import { TopTitle } from '@gitroom/frontend/components/launches/helpers/top.title.component';
+import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { Input } from '@gitroom/react/form/input';
 import { FormProvider, useForm } from 'react-hook-form';
 import { array, boolean, object, string } from 'yup';
@@ -14,7 +15,6 @@ import { useToaster } from '@gitroom/react/toaster/toaster';
 import clsx from 'clsx';
 import { deleteDialog } from '@gitroom/react/helpers/delete.dialog';
 import { CopilotTextarea } from '@copilotkit/react-textarea';
-import interClass from '@gitroom/react/helpers/inter.font';
 import { Slider } from '@gitroom/react/form/slider';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 export const Autopost: FC = () => {
@@ -29,11 +29,8 @@ export const Autopost: FC = () => {
   const addWebhook = useCallback(
     (data?: any) => () => {
       modal.openModal({
-        title: '',
-        withCloseButton: false,
-        classNames: {
-          modal: 'bg-transparent text-textColor',
-        },
+        title: data ? t('edit_autopost', 'Edit Autopost') : t('add_autopost_title', 'Add Autopost'),
+        withCloseButton: true,
         children: <AddOrEditWebhook data={data} reload={mutate} />,
       });
     },
@@ -54,7 +51,7 @@ export const Autopost: FC = () => {
           method: 'DELETE',
         });
         mutate();
-        toaster.show('Webhook deleted successfully', 'success');
+        toaster.show(t('webhook_deleted_successfully', 'Webhook deleted successfully'), 'success');
       }
     },
     []
@@ -76,8 +73,8 @@ export const Autopost: FC = () => {
       <h3 className="text-[20px]">{t('autopost', 'Autopost')}</h3>
       <div className="text-customColor18 mt-[4px]">
         {t(
-          'autopost_can_automatically_posts_your_rss_new_items_to_social_media',
-          'Autopost can automatically posts your RSS new items to social media'
+          'autopost_creates_drafts_from_your_rss_new_items',
+          'Autopost creates drafts from your RSS new items, review and schedule them from the calendar to publish them'
         )}
       </div>
       <div className="my-[16px] mt-[16px] bg-sixth border-fifth items-center border rounded-[4px] p-[24px] flex gap-[24px]">
@@ -146,33 +143,23 @@ const details = object().shape({
     })
   ),
 });
-const options = [
+const getOptions = (t: (key: string, fallback: string) => string) => [
   {
-    label: 'All integrations',
+    label: t('all_integrations', 'All integrations'),
     value: 'all',
   },
   {
-    label: 'Specific integrations',
+    label: t('specific_integrations', 'Specific integrations'),
     value: 'specific',
   },
 ];
-const optionsChoose = [
+const getOptionsChoose = (t: (key: string, fallback: string) => string) => [
   {
-    label: 'Yes',
+    label: t('yes', 'Yes'),
     value: true,
   },
   {
-    label: 'No',
-    value: false,
-  },
-];
-const postImmediately = [
-  {
-    label: 'Post on the next available slot',
-    value: true,
-  },
-  {
-    label: 'Post Immediately',
+    label: t('no', 'No'),
     value: false,
   },
 ];
@@ -182,6 +169,9 @@ export const AddOrEditWebhook: FC<{
 }> = (props) => {
   const { data, reload } = props;
   const fetch = useFetch();
+  const t = useT();
+  const options = getOptions(t);
+  const optionsChoose = getOptionsChoose(t);
   const [allIntegrations, setAllIntegrations] = useState(
     (JSON.parse(data?.integrations || '[]')?.length || 0) > 0
       ? options[1]
@@ -229,7 +219,14 @@ export const AddOrEditWebhook: FC<{
     },
     []
   );
-  const { data: dataList, isLoading } = useSWR('integrations', integration);
+  const { data: dataList, isLoading } = useSWR('integrations', integration, {
+    revalidateOnFocus: false,
+    revalidateOnReconnect: false,
+    revalidateIfStale: false,
+    revalidateOnMount: true,
+    refreshWhenHidden: false,
+    refreshWhenOffline: false,
+  });
   const callBack = useCallback(
     async (values: any) => {
       await fetch(data?.id ? `/autopost/${data?.id}` : '/autopost', {
@@ -252,8 +249,8 @@ export const AddOrEditWebhook: FC<{
       });
       toast.show(
         data?.id
-          ? 'Webhook updated successfully'
-          : 'Webhook added successfully',
+          ? t('autopost_updated_successfully', 'Autopost updated successfully')
+          : t('autopost_added_successfully', 'Autopost added successfully'),
         'success'
       );
       modal.closeAll();
@@ -268,16 +265,16 @@ export const AddOrEditWebhook: FC<{
         await fetch(`/autopost/send?url=${encodeURIComponent(url)}`, {
           method: 'POST',
           headers: {
-            contentType: 'application/json',
+            'Content-Type': 'application/json',
           },
         })
       ).json();
       if (!success) {
         setValid('');
-        toast.show('Could not use this RSS feed', 'warning');
+        toast.show(t('could_not_use_rss_feed', 'Could not use this RSS feed'), 'warning');
         return;
       }
-      toast.show('RSS valid!', 'success');
+      toast.show(t('rss_valid', 'RSS valid!'), 'success');
       setValid(url);
       setLastUrl(newUrl);
     } catch (e: any) {
@@ -285,34 +282,10 @@ export const AddOrEditWebhook: FC<{
     }
   }, []);
 
-  const t = useT();
-
   return (
     <FormProvider {...form}>
       <form onSubmit={form.handleSubmit(callBack)}>
-        <div className="relative flex gap-[20px] flex-col flex-1 rounded-[4px] border border-customColor6 bg-sixth p-[16px] pt-0 w-[500px]">
-          <TopTitle title={data ? 'Edit autopost' : 'Add autopost'} />
-          <button
-            className="outline-none absolute end-[20px] top-[15px] mantine-UnstyledButton-root mantine-ActionIcon-root hover:bg-tableBorder cursor-pointer mantine-Modal-close mantine-1dcetaa"
-            type="button"
-            onClick={modal.closeAll}
-          >
-            <svg
-              viewBox="0 0 15 15"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-            >
-              <path
-                d="M11.7816 4.03157C12.0062 3.80702 12.0062 3.44295 11.7816 3.2184C11.5571 2.99385 11.193 2.99385 10.9685 3.2184L7.50005 6.68682L4.03164 3.2184C3.80708 2.99385 3.44301 2.99385 3.21846 3.2184C2.99391 3.44295 2.99391 3.80702 3.21846 4.03157L6.68688 7.49999L3.21846 10.9684C2.99391 11.193 2.99391 11.557 3.21846 11.7816C3.44301 12.0061 3.80708 12.0061 4.03164 11.7816L7.50005 8.31316L10.9685 11.7816C11.193 12.0061 11.5571 12.0061 11.7816 11.7816C12.0062 11.557 12.0062 11.193 11.7816 10.9684L8.31322 7.49999L11.7816 4.03157Z"
-                fill="currentColor"
-                fillRule="evenodd"
-                clipRule="evenodd"
-              ></path>
-            </svg>
-          </button>
-
+        <div className="relative flex gap-[20px] flex-col flex-1 rounded-[4px] border border-customColor6 pt-0">
           <div>
             <Input
               label="Title"
@@ -340,19 +313,6 @@ export const AddOrEditWebhook: FC<{
               ))}
             </Select>
             <Select
-              label="When should we post it?"
-              translationKey="label_when_post"
-              {...form.register('onSlot', {
-                setValueAs: (value) => value === 'true' || value === true,
-              })}
-            >
-              {postImmediately.map((option) => (
-                <option key={String(option.value)} value={String(option.value)}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-            <Select
               label="Autogenerate content"
               translationKey="label_autogenerate_content"
               {...form.register('generateContent', {
@@ -367,7 +327,7 @@ export const AddOrEditWebhook: FC<{
             </Select>
             {!generateContent && (
               <>
-                <div className={`${interClass} text-[14px] mb-[6px]`}>
+                <div className={`text-[14px] mb-[6px]`}>
                   {t('post_content', 'Post content')}
                 </div>
                 <CopilotTextarea
@@ -379,7 +339,7 @@ export const AddOrEditWebhook: FC<{
                   onChange={(e) => {
                     form.setValue('content', e.target.value);
                   }}
-                  placeholder="Write your post..."
+                  placeholder={t('write_your_post_placeholder', 'Write your post...')}
                   autosuggestionsConfig={{
                     textareaPurpose: `Assist me in writing social media post`,
                     chatApiConfigs: {},
