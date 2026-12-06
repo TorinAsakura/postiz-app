@@ -456,7 +456,12 @@ export const startMcp = async (app: INestApplication) => {
     });
   });
 
-  app.use('/mcp/:id', async (req: Request, res: Response) => {
+  app.use('/mcp/:id', async (req: Request, res: Response, next: () => void) => {
+    if (req.path !== '/' && req.path !== '') {
+      next();
+      return;
+    }
+
     // @ts-ignore
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', '*');
