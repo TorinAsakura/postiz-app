@@ -110,4 +110,11 @@ describe('native SSE session isolation', () => {
     );
     expect(response.status).toBe(403);
   });
+
+  it('disables response buffering for the event stream', async () => {
+    const response = await fetch(base + '/mcp/key-a/sse');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
+    await response.body?.cancel();
+  });
 });
