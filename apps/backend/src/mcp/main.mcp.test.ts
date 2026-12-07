@@ -11,8 +11,8 @@ function setup() {
   const posts = mock<PostsService>();
   const ai = mock<OpenaiService>();
   integrations.getIntegrationsList.mockResolvedValue([
-    { id: 'channel-a', disabled: false },
-    { id: 'channel-b', disabled: false },
+    { id: 'channel-a', disabled: false, providerIdentifier: 'threads' },
+    { id: 'channel-b', disabled: false, providerIdentifier: 'mastodon' },
   ] as Awaited<ReturnType<IntegrationService['getIntegrationsList']>>);
   posts.createPost.mockResolvedValue([
     { postId: 'root', integration: 'channel-a' },
@@ -25,7 +25,7 @@ function setup() {
     publishDate: new Date('2099-01-01T12:00:00Z'),
     integration: mock<
       Awaited<ReturnType<PostsService['getPostForMcp']>>['integration']
-    >({ token: 'must-not-leak' }),
+    >({ token: 'must-not-leak', providerIdentifier: 'threads' }),
     tags: [{ tag: { id: 'tag', name: 'Campaign' } }],
   });
   posts.getPostForMcp.mockResolvedValue(root);
@@ -105,6 +105,10 @@ describe('Postiz MCP authoring', () => {
     expect(body.posts.map((post) => post.integration.id)).toEqual([
       'channel-a',
       'channel-b',
+    ]);
+    expect(body.posts.map((post) => post.settings.__type)).toEqual([
+      'threads',
+      'mastodon',
     ]);
     expect(
       body.posts.map((post) => post.value.map((value) => value.content))
@@ -193,7 +197,7 @@ describe('Postiz MCP authoring', () => {
       expect.objectContaining({
         group: 'group',
         integration: { id: 'channel-a' },
-        settings: { reply: false },
+        settings: { reply: false, __type: 'threads' },
         value: [
           { id: 'root', content: 'Updated photo caption #Atlantis', image, delay: 0 },
           { id: 'child', content: 'Updated continuation #Hiring', image: [], delay: 10 },
