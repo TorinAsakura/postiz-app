@@ -17,7 +17,6 @@ import type {
 } from '@gitroom/nestjs-libraries/integrations/social/conversation';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 import type { Post } from '@gitroom/nestjs-libraries/dtos/posts/create.post.dto';
-import { EmptySettings } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/all.providers.settings';
 
 dayjs.extend(isoWeek);
 
@@ -170,7 +169,10 @@ export class MainMcp {
           {
             group: group.group,
             integration: { id: existing.integrationId },
-            settings: group.settings,
+            settings: {
+              ...group.settings,
+              __type: existing.integration.providerIdentifier,
+            },
             value: group.posts.map((post, index) => ({
               id: post.id,
               content: obj.posts[index].text,
@@ -204,16 +206,15 @@ export class MainMcp {
     const available = await this._integrationService.getIntegrationsList(
       organization
     );
-    if (
-      providers.some(
-        (id) =>
-          !available.some((channel) => channel.id === id && !channel.disabled)
-      )
-    ) {
-      throw new Error(
-        'Every selected channel must belong to the current organization and be enabled'
-      );
-    }
+    const channels = providers.map((id) => {
+      const channel = available.find((entry) => entry.id === id && !entry.disabled);
+      if (!channel?.providerIdentifier) {
+        throw new Error(
+          'Every selected channel must belong to the current organization and be enabled'
+        );
+      }
+      return channel;
+    });
     const date = obj.date || dayjs().toISOString();
     if (
       !dayjs(date).isValid() ||
@@ -247,11 +248,11 @@ export class MainMcp {
       shortLink: false,
       tags: [],
       order: undefined,
-      posts: providers.map((providerId) => ({
+      posts: channels.map((channel) => ({
         group: makeId(10),
         value: values.map((value) => ({ ...value, id: makeId(10), delay: 0 })),
-        settings: new EmptySettings() as Post['settings'],
-        integration: { id: providerId },
+        settings: { __type: channel.providerIdentifier } as Post['settings'],
+        integration: { id: channel.id },
       })),
     }, 'MCP');
     return [

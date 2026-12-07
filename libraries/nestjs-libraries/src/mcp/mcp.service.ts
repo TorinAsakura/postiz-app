@@ -14,6 +14,7 @@ export class McpService implements OnModuleDestroy {
   constructor(private _mainMcp: MainMcp) {}
 
   async runServer(apiKey: string, organization: string, response: Response) {
+    response.setHeader('X-Accel-Buffering', 'no');
     const server = McpSettings.load(organization, this._mainMcp).server();
     const transport = new SSEServerTransport(
       process.env.NEXT_PUBLIC_BACKEND_URL +
