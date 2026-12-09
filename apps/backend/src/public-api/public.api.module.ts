@@ -12,10 +12,12 @@ import { PublicIntegrationsController } from '@gitroom/backend/public-api/routes
 import { PublicAuthMiddleware } from '@gitroom/backend/services/auth/public.auth.middleware';
 import { SocialCommentsController } from './routes/v1/social.comments.controller';
 import { SuperAdminGuard } from '@gitroom/backend/services/auth/super.admin.guard';
+import { AuthoringController } from './routes/v1/authoring.controller';
 
 const authenticatedController = [
   PublicIntegrationsController,
   SocialCommentsController,
+  AuthoringController,
 ];
 @Module({
   imports: [UploadModule],
@@ -40,4 +42,3 @@ export class PublicApiModule implements NestModule {
     consumer.apply(PublicAuthMiddleware).forRoutes(...authenticatedController);
   }
 }
-
