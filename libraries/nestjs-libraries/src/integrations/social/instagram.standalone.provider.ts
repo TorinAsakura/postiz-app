@@ -185,7 +185,32 @@ export class InstagramStandaloneProvider
       )
     ).json();
 
-    this.checkScopes(this.scopes, getAccessToken.permissions);
+    try {
+      this.checkScopes(this.scopes, getAccessToken.permissions);
+    } catch (err) {
+      const { access_token: shortLivedToken, ...exchange } = getAccessToken;
+      let me: string | undefined;
+      try {
+        me = !access_token
+          ? undefined
+          : await (
+              await fetch(
+                `https://graph.instagram.com/${META_GRAPH_API_VERSION}/me?fields=user_id,username&access_token=${access_token}`
+              )
+            ).text();
+      } catch (e) {
+        me = String(e);
+      }
+      console.error(
+        'Instagram standalone scope check failed:',
+        JSON.stringify({
+          ...exchange,
+          longLived: { hasToken: !!access_token, expires_in, ...all },
+          me,
+        })
+      );
+      throw err;
+    }
 
     const { user_id, name, username, profile_picture_url } = await (
       await fetch(

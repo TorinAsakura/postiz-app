@@ -8,7 +8,7 @@ permissions:
 on:
   push:
     tags:
-      - 'v2.26.1-*'
+      - 'v2.26.*-maintenance.*'
 
 jobs:
   build-container:
