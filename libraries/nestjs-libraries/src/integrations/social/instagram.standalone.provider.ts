@@ -175,7 +175,7 @@ export class InstagramStandaloneProvider
       throw new Error('Instagram token exchange failed');
     }
 
-    const { access_token, expires_in } = await (
+    const { access_token, expires_in, ...all } = await (
       await fetch(
         'https://graph.instagram.com/access_token' +
           '?grant_type=ig_exchange_token' +
